@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/.misc/">
+    <File Path="build.yaml" />
+    <File Path="Directory.Build.props" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="Jellyfin.Plugin.VOT/Jellyfin.Plugin.VOT.csproj" />
+</Solution>

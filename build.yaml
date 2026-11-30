@@ -1,9 +1,9 @@
 ---
-name: "Template"
-guid: "eb5d7894-8eef-4b36-aa6f-5d124e828ce1"
+name: "VOT"
+guid: "48bf3eb8-9514-43f0-816d-af31e41ad03f"
 version: "1.0.0.0"
 targetAbi: "10.11.0.0"
-framework: "net9.0"
+framework: "net10.0"
 overview: "Short description about your plugin"
 description: >
   This is a longer description that can span more than one
@@ -11,6 +11,6 @@ description: >
 category: "General"
 owner: "jellyfin"
 artifacts:
-- "Jellyfin.Plugin.Template.dll"
+- "Jellyfin.Plugin.VOT.dll"
 changelog: >
   changelog
