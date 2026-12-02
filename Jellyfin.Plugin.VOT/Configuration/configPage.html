@@ -1,71 +1,145 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="utf-8">
-    <title>VOT Configuration</title>
+    <title>Настройки VOT</title>
 </head>
 <body>
-    <div id="TemplateConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div id="VotConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
         <div data-role="content">
             <div class="content-primary">
-                <form id="TemplateConfigForm">
-                    <div class="selectContainer">
-                        <label class="selectLabel" for="Options">Several Options</label>
-                        <select is="emby-select" id="Options" name="Options" class="emby-select-withcolor emby-select">
-                            <option id="optOneOption" value="OneOption">One Option</option>
-                            <option id="optAnotherOption" value="AnotherOption">Another Option</option>
-                        </select>
+                <form id="VotConfigForm">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SourceLanguage">Язык оригинала</label>
+                        <input id="SourceLanguage" name="SourceLanguage" type="text" is="emby-input" required maxlength="35" />
+                        <div class="fieldDescription">Код языка, например en. Для этого языка будет выбрана дорожка по умолчанию или первая доступная.</div>
                     </div>
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="AnInteger">An Integer</label>
-                        <input id="AnInteger" name="AnInteger" type="number" is="emby-input" min="0" />
-                        <div class="fieldDescription">A Description</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="TrueFalseSetting" name="TrueFalseCheckBox" type="checkbox" is="emby-checkbox" />
-                            <span>A Checkbox</span>
-                        </label>
-                    </div>
-                    <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="AString">A String</label>
-                        <input id="AString" name="AString" type="text" is="emby-input" />
-                        <div class="fieldDescription">Another Description</div>
+                        <label class="inputLabel inputLabelUnfocused" for="TargetLanguage">Язык перевода</label>
+                        <input id="TargetLanguage" name="TargetLanguage" type="text" is="emby-input" required maxlength="35" />
+                        <div class="fieldDescription">Код языка перевода, например ru. Если дорожка на этом языке уже есть, перевод пропускается.</div>
                     </div>
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
-                            <span>Save</span>
+                            <span>Сохранить</span>
                         </button>
                     </div>
                 </form>
+
+                <h2>Подключение Google Drive</h2>
+                <p>Создайте OAuth-клиент типа «TVs and Limited Input devices» в Google Cloud Console, включите Google Drive API и укажите данные клиента ниже. Плагину не нужен публичный адрес сервера: подтверждение входа выполняется по коду на странице Google.</p>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="GoogleClientId">Google OAuth Client ID</label>
+                    <input id="GoogleClientId" type="text" is="emby-input" autocomplete="off" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="GoogleClientSecret">Google OAuth Client secret</label>
+                    <input id="GoogleClientSecret" type="password" is="emby-input" autocomplete="new-password" />
+                    <div class="fieldDescription">Секрет и выданные Google токены хранятся зашифрованными на сервере и не возвращаются браузеру.</div>
+                </div>
+                <div>
+                    <button id="SaveGoogleCredentials" is="emby-button" type="button" class="raised button-submit emby-button">
+                        <span>Сохранить OAuth данные</span>
+                    </button>
+                    <button id="ConnectGoogleDrive" is="emby-button" type="button" class="raised emby-button">
+                        <span>Подключить Google Drive</span>
+                    </button>
+                </div>
+                <p id="GoogleDriveStatus" role="status"></p>
+                <div id="GoogleDeviceCodeContainer" style="display:none">
+                    <p>Откройте <a id="GoogleVerificationLink" target="_blank" rel="noopener noreferrer"></a> и введите код:</p>
+                    <strong id="GoogleDeviceCode"></strong>
+                </div>
             </div>
         </div>
         <script type="text/javascript">
-            var TemplateConfig = {
-                pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f'
+            var VotConfig = {
+                pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f',
+                googleStatusTimer: null
             };
 
-            document.querySelector('#TemplateConfigPage')
+            function googleApi(method, path, data) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/Google/' + path),
+                    data: data ? JSON.stringify(data) : undefined,
+                    contentType: 'application/json'
+                });
+            }
+
+            function showGoogleStatus(status) {
+                document.querySelector('#GoogleDriveStatus').textContent = status.message ||
+                    (status.isAuthorized ? 'Google Drive подключён.' : status.isConfigured ? 'OAuth данные сохранены.' : 'Google Drive не подключён.');
+                if (status.clientId) {
+                    document.querySelector('#GoogleClientId').value = status.clientId;
+                }
+                document.querySelector('#GoogleDeviceCodeContainer').style.display = status.isPending ? '' : 'none';
+                if (status.isPending) {
+                    var link = document.querySelector('#GoogleVerificationLink');
+                    link.href = status.verificationUrl;
+                    link.textContent = status.verificationUrl;
+                    document.querySelector('#GoogleDeviceCode').textContent = status.userCode;
+                }
+
+                if (!status.isPending && VotConfig.googleStatusTimer) {
+                    clearInterval(VotConfig.googleStatusTimer);
+                    VotConfig.googleStatusTimer = null;
+                }
+            }
+
+            function loadGoogleStatus() {
+                googleApi('GET', 'Status').then(showGoogleStatus).catch(function () {
+                    document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось получить состояние Google Drive.';
+                });
+            }
+
+            document.querySelector('#VotConfigPage')
                 .addEventListener('pageshow', function() {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(TemplateConfig.pluginUniqueId).then(function (config) {
-                        document.querySelector('#Options').value = config.Options;
-                        document.querySelector('#AnInteger').value = config.AnInteger;
-                        document.querySelector('#TrueFalseSetting').checked = config.TrueFalseSetting;
-                        document.querySelector('#AString').value = config.AString;
+                    ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
+                        document.querySelector('#SourceLanguage').value = config.SourceLanguage || 'en';
+                        document.querySelector('#TargetLanguage').value = config.TargetLanguage || 'ru';
+                        Dashboard.hideLoadingMsg();
+                        loadGoogleStatus();
+                    }).catch(function () {
                         Dashboard.hideLoadingMsg();
                     });
                 });
 
-            document.querySelector('#TemplateConfigForm')
+            document.querySelector('#SaveGoogleCredentials')
+                .addEventListener('click', function () {
+                    var credentials = {
+                        ClientId: document.querySelector('#GoogleClientId').value.trim(),
+                        ClientSecret: document.querySelector('#GoogleClientSecret').value
+                    };
+                    googleApi('POST', 'Credentials', credentials).then(function () {
+                        document.querySelector('#GoogleClientSecret').value = '';
+                        document.querySelector('#GoogleDriveStatus').textContent = 'OAuth данные сохранены зашифрованными.';
+                        loadGoogleStatus();
+                    }).catch(function () {
+                        document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось сохранить OAuth данные. Проверьте Client ID и Client secret.';
+                    });
+                });
+
+            document.querySelector('#ConnectGoogleDrive')
+                .addEventListener('click', function () {
+                    googleApi('POST', 'DeviceAuthorization').then(function (status) {
+                        showGoogleStatus(status);
+                        if (status.isPending) {
+                            VotConfig.googleStatusTimer = setInterval(loadGoogleStatus, 3000);
+                        }
+                    }).catch(function () {
+                        document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось начать подключение. Сначала сохраните OAuth данные и проверьте тип клиента Google.';
+                    });
+                });
+
+            document.querySelector('#VotConfigForm')
                 .addEventListener('submit', function(e) {
                 Dashboard.showLoadingMsg();
-                ApiClient.getPluginConfiguration(TemplateConfig.pluginUniqueId).then(function (config) {
-                    config.Options = document.querySelector('#Options').value;
-                    config.AnInteger = document.querySelector('#AnInteger').value;
-                    config.TrueFalseSetting = document.querySelector('#TrueFalseSetting').checked;
-                    config.AString = document.querySelector('#AString').value;
-                    ApiClient.updatePluginConfiguration(TemplateConfig.pluginUniqueId, config).then(function (result) {
+                ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
+                    config.SourceLanguage = document.querySelector('#SourceLanguage').value.trim();
+                    config.TargetLanguage = document.querySelector('#TargetLanguage').value.trim();
+                    ApiClient.updatePluginConfiguration(VotConfig.pluginUniqueId, config).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
                     });
                 });
