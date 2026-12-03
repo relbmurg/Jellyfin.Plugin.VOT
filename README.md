@@ -56,10 +56,10 @@ Skipping this step will prevent your plugin from registering correctly.
 
 ```xml
 <ItemGroup>
-    <PackageReference Include="Jellyfin.Controller" Version="10.11.5">
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.0">
         <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
-    <PackageReference Include="Jellyfin.Model" Version="10.11.5">
+    <PackageReference Include="Jellyfin.Model" Version="12.4.0">
         <ExcludeAssets>runtime</ExcludeAssets>
     </PackageReference>
 </ItemGroup>

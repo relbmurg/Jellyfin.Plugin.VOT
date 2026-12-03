@@ -52,29 +52,28 @@ Implemented groundwork includes:
 - Coordinator, queue processor, handler, and their contracts.
 - JSON-backed file job store with atomic state operations and recovery of jobs left in `Processing` after restart.
 - Translation media source, Yandex client, and external audio publisher contracts.
+- Jellyfin media adapter that enumerates audio tracks and uses Jellyfin's FFmpeg to extract a selected track into a temporary audio-only WAV without modifying the source media.
 - Language settings and configuration page (`en` -> `ru`).
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
-- Dependency registration for the job store and Google OAuth services.
+- Google Drive temporary audio upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
+- Dependency registration for the job store, media adapter, temporary Drive service, and Google OAuth services.
 
-The end-to-end translation flow is not implemented yet. In particular, Jellyfin media access, Drive upload/share/cleanup, Yandex translation, external-track publication, queue execution, manual enqueue endpoint, and automatic enqueue on media addition remain outstanding.
+The end-to-end translation flow is not implemented yet. In particular, Yandex translation, external-track publication, queue execution, manual enqueue endpoint, and automatic enqueue on media addition remain outstanding.
 
 ## Dependencies and compatibility
 
+- Supported Jellyfin server baseline: `12.4.0`.
 - Target framework: `net10.0`.
-- Current direct Jellyfin package references: `Jellyfin.Controller` and `Jellyfin.Model` `12.4.0`.
-- The original target mentioned Jellyfin `10.11.5`; package references were later updated to `12.4.0` as the latest stable NuGet version found during development. Confirm the intended Jellyfin server baseline and plugin compatibility before relying on APIs or shipping. Do not silently downgrade or claim compatibility with 10.11.5.
+- Direct Jellyfin package references and the plugin manifest `targetAbi` are aligned with Jellyfin `12.4.0`.
 - No dedicated test project is currently present.
 
 ## Next work
 
-1. Confirm the supported Jellyfin server version and align SDK references/manifest accordingly.
-2. Implement a Jellyfin media adapter that enumerates audio streams and opens the selected audio track without modifying source media.
-3. Prepare an audio-only translation input, upload it to Google Drive using the encrypted OAuth token, publish a temporary link for Yandex, and guarantee access revocation and cloud-file cleanup on success, failure, and cancellation.
-4. Implement the Yandex VOT client, including polling, timeouts, cancellation, and explicit handling of service errors.
-5. Save the returned audio beside the original via a temporary file and atomic rename; never overwrite the source or expose partial output as a finished track.
-6. Add the user-facing enqueue/status/cancel API and wire queue processing into Jellyfin's lifecycle/scheduler.
-7. Subscribe to the appropriate Jellyfin library event to enqueue eligible newly added media, while avoiding duplicates and respecting existing target-language tracks.
-8. Add focused tests for language/default-track selection, queue state transitions/recovery, OAuth response handling, cleanup, and atomic publication.
+1. Implement the Yandex VOT client, including polling, timeouts, cancellation, and explicit handling of service errors.
+2. Save the returned audio beside the original via a temporary file and atomic rename; never overwrite the source or expose partial output as a finished track.
+3. Add the user-facing enqueue/status/cancel API and wire queue processing into Jellyfin's lifecycle/scheduler.
+4. Subscribe to the appropriate Jellyfin library event to enqueue eligible newly added media, while avoiding duplicates and respecting existing target-language tracks.
+5. Add focused tests for language/default-track selection, queue state transitions/recovery, OAuth response handling, cleanup, and atomic publication.
 
 ## Build and working-tree safety
 

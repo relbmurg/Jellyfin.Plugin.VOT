@@ -22,6 +22,7 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
     private readonly GoogleOAuthVault _vault;
     private readonly ILogger<GoogleDriveOAuthService> _logger;
     private readonly SemaphoreSlim _startGate = new(1, 1);
+    private readonly SemaphoreSlim _tokenRefreshGate = new(1, 1);
     private readonly Lock _statusLock = new();
     private GoogleDeviceAuthorizationStatus _status = new(false, false, false, null, null, null);
     private Task? _pollingTask;
@@ -157,18 +158,65 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gets a valid Drive access token, refreshing it when it expires within five minutes.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The access token. Callers must not log or expose it.</returns>
+    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken)
+    {
+        await _tokenRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Google Drive is not authorized. Connect Google Drive before starting a translation.");
+            if (token.ExpiresAtUtc <= DateTimeOffset.UtcNow.AddMinutes(5))
+            {
+                token = await RefreshAccessTokenAsync(token, cancellationToken).ConfigureAwait(false);
+            }
+
+            var grantedScopes = token.GrantedScope.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (!grantedScopes.Contains(DriveFileScope, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException("Google Drive authorization is missing the required drive.file scope. Reconnect Google Drive.");
+            }
+
+            if (string.IsNullOrWhiteSpace(token.AccessToken) || token.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+            {
+                throw new InvalidOperationException("Google Drive did not provide a valid access token.");
+            }
+
+            return token.AccessToken;
+        }
+        finally
+        {
+            _tokenRefreshGate.Release();
+        }
+    }
+
+    /// <summary>
     /// Refreshes the Drive access token if it expires within five minutes.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     public async Task RefreshAccessTokenIfNeededAsync(CancellationToken cancellationToken)
     {
-        var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false);
-        if (token is null || token.ExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(5))
+        await _tokenRefreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return;
+            var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false);
+            if (token is not null && token.ExpiresAtUtc <= DateTimeOffset.UtcNow.AddMinutes(5))
+            {
+                _ = await RefreshAccessTokenAsync(token, cancellationToken).ConfigureAwait(false);
+            }
         }
+        finally
+        {
+            _tokenRefreshGate.Release();
+        }
+    }
 
+    private async Task<GoogleOAuthToken> RefreshAccessTokenAsync(GoogleOAuthToken token, CancellationToken cancellationToken)
+    {
         var credentials = await _vault.GetCredentialsAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Google OAuth credentials are missing; reconnect Google Drive.");
         using var content = new FormUrlEncodedContent(
@@ -189,14 +237,13 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
             throw new InvalidOperationException("Google returned an invalid access token refresh response.");
         }
 
-        await _vault.SaveTokenAsync(
-                new GoogleOAuthToken(
-                    refreshed.AccessToken,
-                    string.IsNullOrWhiteSpace(refreshed.RefreshToken) ? token.RefreshToken : refreshed.RefreshToken,
-                    DateTimeOffset.UtcNow.AddSeconds(refreshed.ExpiresIn),
-                    string.IsNullOrWhiteSpace(refreshed.Scope) ? token.GrantedScope : refreshed.Scope),
-                cancellationToken)
-            .ConfigureAwait(false);
+        var refreshedToken = new GoogleOAuthToken(
+            refreshed.AccessToken,
+            string.IsNullOrWhiteSpace(refreshed.RefreshToken) ? token.RefreshToken : refreshed.RefreshToken,
+            DateTimeOffset.UtcNow.AddSeconds(refreshed.ExpiresIn),
+            string.IsNullOrWhiteSpace(refreshed.Scope) ? token.GrantedScope : refreshed.Scope);
+        await _vault.SaveTokenAsync(refreshedToken, cancellationToken).ConfigureAwait(false);
+        return refreshedToken;
     }
 
     /// <inheritdoc />
@@ -204,7 +251,7 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
     {
         await StopPollingAsync().ConfigureAwait(false);
         _startGate.Dispose();
-        GC.SuppressFinalize(this);
+        _tokenRefreshGate.Dispose();
     }
 
     private async Task StopPollingAsync()
