@@ -18,12 +18,14 @@ public interface IYandexVoiceOverClient
     /// The URL is temporary and becomes inaccessible when the call completes.
     /// </remarks>
     /// <param name="sourceAudioUrl">The temporary source audio URL.</param>
+    /// <param name="mediaDuration">The duration of the source media.</param>
     /// <param name="sourceLanguage">The source language code.</param>
     /// <param name="targetLanguage">The target language code.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The generated voice-over audio stream.</returns>
     Task<Stream> TranslateAsync(
         Uri sourceAudioUrl,
+        TimeSpan mediaDuration,
         string sourceLanguage,
         string targetLanguage,
         CancellationToken cancellationToken);

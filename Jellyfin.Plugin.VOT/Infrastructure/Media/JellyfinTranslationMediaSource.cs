@@ -49,6 +49,20 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     }
 
     /// <inheritdoc />
+    public Task<TimeSpan> GetMediaDurationAsync(Guid itemId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var item = _libraryManager.GetItemById(itemId)
+            ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
+        if (item.RunTimeTicks is not > 0)
+        {
+            throw new InvalidOperationException($"Library item {itemId} does not have a known positive duration.");
+        }
+
+        return Task.FromResult(TimeSpan.FromTicks(item.RunTimeTicks.Value));
+    }
+
+    /// <inheritdoc />
     public async Task<Stream> OpenAudioTrackAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

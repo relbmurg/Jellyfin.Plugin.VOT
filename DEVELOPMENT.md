@@ -53,12 +53,14 @@ Implemented groundwork includes:
 - JSON-backed file job store with atomic state operations and recovery of jobs left in `Processing` after restart.
 - Translation media source, Yandex client, and external audio publisher contracts.
 - Jellyfin media adapter that enumerates audio tracks and uses Jellyfin's FFmpeg to extract a selected track into a temporary audio-only WAV without modifying the source media.
+- Local external audio publisher that writes an MP3 sidecar through a same-directory temporary file and an atomic no-overwrite rename.
 - Language settings and configuration page (`en` -> `ru`).
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
 - Google Drive temporary audio upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
-- Dependency registration for the job store, media adapter, temporary Drive service, and Google OAuth services.
+- Yandex VOT client using the unofficial protobuf API, with status polling, cancellation, timeouts, response validation, and downloaded audio held in a temporary file.
+- Dependency registration for the job store, media adapter, temporary Drive service, Yandex VOT client, and Google OAuth services.
 
-The end-to-end translation flow is not implemented yet. In particular, Yandex translation, external-track publication, queue execution, manual enqueue endpoint, and automatic enqueue on media addition remain outstanding.
+The end-to-end translation flow is not implemented yet. In particular, queue execution, the manual enqueue endpoint, and automatic enqueue on media addition remain outstanding.
 
 ## Dependencies and compatibility
 
@@ -69,11 +71,9 @@ The end-to-end translation flow is not implemented yet. In particular, Yandex tr
 
 ## Next work
 
-1. Implement the Yandex VOT client, including polling, timeouts, cancellation, and explicit handling of service errors.
-2. Save the returned audio beside the original via a temporary file and atomic rename; never overwrite the source or expose partial output as a finished track.
-3. Add the user-facing enqueue/status/cancel API and wire queue processing into Jellyfin's lifecycle/scheduler.
-4. Subscribe to the appropriate Jellyfin library event to enqueue eligible newly added media, while avoiding duplicates and respecting existing target-language tracks.
-5. Add focused tests for language/default-track selection, queue state transitions/recovery, OAuth response handling, cleanup, and atomic publication.
+1. Add the user-facing enqueue/status/cancel API and wire queue processing into Jellyfin's lifecycle/scheduler.
+2. Subscribe to the appropriate Jellyfin library event to enqueue eligible newly added media, while avoiding duplicates and respecting existing target-language tracks.
+3. Add focused tests for language/default-track selection, queue state transitions/recovery, OAuth response handling, Yandex response handling, cleanup, and atomic publication.
 
 ## Build and working-tree safety
 

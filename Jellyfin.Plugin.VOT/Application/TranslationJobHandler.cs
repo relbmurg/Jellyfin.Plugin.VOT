@@ -103,10 +103,11 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             throw new InvalidOperationException($"No audio track in source language '{sourceLanguage}' was found for item {job.ItemId}.");
         }
 
+        var mediaDuration = await _mediaSource.GetMediaDurationAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
         using var sourceAudio = await _mediaSource.OpenAudioTrackAsync(job.ItemId, selectedTrack.Index, cancellationToken).ConfigureAwait(false);
         using var translatedAudio = await _temporaryAudioShare.ProcessWithTemporaryShareAsync(
                 sourceAudio,
-                (sourceAudioUrl, token) => _voiceOverClient.TranslateAsync(sourceAudioUrl, sourceLanguage, targetLanguage, token),
+                (sourceAudioUrl, token) => _voiceOverClient.TranslateAsync(sourceAudioUrl, mediaDuration, sourceLanguage, targetLanguage, token),
                 cancellationToken)
             .ConfigureAwait(false);
 
