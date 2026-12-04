@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Jellyfin.Plugin.VOT.Application;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Infrastructure.GoogleDrive;
 using Jellyfin.Plugin.VOT.Infrastructure.Media;
@@ -33,8 +34,12 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ITranslationJobStore, FileTranslationJobStore>();
         serviceCollection.AddSingleton<ITranslationMediaSource, JellyfinTranslationMediaSource>();
         serviceCollection.AddSingleton<IExternalAudioTrackPublisher, LocalExternalAudioTrackPublisher>();
+        serviceCollection.AddSingleton<ITranslationJobHandler, TranslationJobHandler>();
+        serviceCollection.AddSingleton<ITranslationQueueProcessor, TranslationQueueProcessor>();
+        serviceCollection.AddSingleton<ITranslationCoordinator, TranslationCoordinator>();
         serviceCollection.AddSingleton<GoogleOAuthVault>();
         serviceCollection.AddSingleton<GoogleDriveOAuthService>();
         serviceCollection.AddSingleton<IScheduledTask, GoogleAccessTokenRefreshTask>();
+        serviceCollection.AddSingleton<IScheduledTask, TranslationQueueTask>();
     }
 }

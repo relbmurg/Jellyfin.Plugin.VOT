@@ -28,6 +28,14 @@ public interface ITranslationCoordinator
     Task<IReadOnlyList<TranslationJob>> GetJobsAsync(Guid itemId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets a translation job by its identifier.
+    /// </summary>
+    /// <param name="jobId">The identifier of the job.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The job, or <see langword="null"/> if it does not exist.</returns>
+    Task<TranslationJob?> GetJobAsync(Guid jobId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Cancels a translation job.
     /// </summary>
     /// <param name="jobId">The identifier of the job to cancel.</param>

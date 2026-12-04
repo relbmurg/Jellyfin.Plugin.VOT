@@ -68,6 +68,17 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
     }
 
     /// <inheritdoc />
+    public Task<TranslationJob?> GetJobAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (jobId == Guid.Empty)
+        {
+            throw new ArgumentException("A job identifier is required.", nameof(jobId));
+        }
+
+        return _jobStore.GetAsync(jobId, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task CancelAsync(Guid jobId, CancellationToken cancellationToken)
     {
         if (jobId == Guid.Empty)
