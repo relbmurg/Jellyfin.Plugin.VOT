@@ -89,6 +89,21 @@ public sealed class FileTranslationJobStore : ITranslationJobStore, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<TranslationJob>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var jobs = await LoadJobsAsync(cancellationToken).ConfigureAwait(false);
+            return [.. jobs];
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<TranslationJob?> GetAsync(Guid jobId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

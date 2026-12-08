@@ -58,7 +58,8 @@ Implemented groundwork includes:
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
 - Google Drive temporary audio upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
 - Yandex VOT client using the unofficial protobuf API, with status polling, cancellation, timeouts, response validation, and downloaded audio held in a temporary file.
-- Administrator-only endpoints to enqueue translation jobs, list jobs for an item, inspect an individual job, and cancel a job.
+- Administrator-only endpoints to enqueue translation jobs, list current and failed jobs, inspect an individual job, retry failed jobs, and cancel a job.
+- Translation API responses preserve DTO property names in PascalCase; the configuration page reads those fields directly.
 - Registered translation coordinator, queue processor, and handler, with a scheduled task that processes queued jobs.
 - Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically.
 - Dependency registration for the job store, media adapter, library event subscriber, temporary Drive service, Yandex VOT client, and Google OAuth services.

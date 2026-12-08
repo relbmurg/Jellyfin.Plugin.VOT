@@ -20,12 +20,27 @@ public interface ITranslationCoordinator
     Task<TranslationJob> EnqueueAsync(TranslationRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets queued, processing, and failed translation jobs.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Jobs that are active or can be retried.</returns>
+    Task<IReadOnlyList<TranslationJob>> GetCurrentJobsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets translation jobs for a media library item.
     /// </summary>
     /// <param name="itemId">The identifier of the media library item.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The translation jobs for the item.</returns>
     Task<IReadOnlyList<TranslationJob>> GetJobsAsync(Guid itemId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Queues a new attempt for a failed translation job.
+    /// </summary>
+    /// <param name="jobId">The identifier of the failed job.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The new queued attempt.</returns>
+    Task<TranslationJob> RetryAsync(Guid jobId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets a translation job by its identifier.

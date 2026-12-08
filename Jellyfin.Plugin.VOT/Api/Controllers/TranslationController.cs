@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.VOT.Api.Contracts;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,14 +21,29 @@ namespace Jellyfin.Plugin.VOT.Api.Controllers;
 public sealed class TranslationController : ControllerBase
 {
     private readonly ITranslationCoordinator _translationCoordinator;
+    private readonly ILibraryManager _libraryManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslationController"/> class.
     /// </summary>
     /// <param name="translationCoordinator">Coordinates translation jobs.</param>
-    public TranslationController(ITranslationCoordinator translationCoordinator)
+    /// <param name="libraryManager">Provides access to media library items.</param>
+    public TranslationController(ITranslationCoordinator translationCoordinator, ILibraryManager libraryManager)
     {
         _translationCoordinator = translationCoordinator ?? throw new ArgumentNullException(nameof(translationCoordinator));
+        _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
+    }
+
+    /// <summary>
+    /// Gets queued, processing, and failed translation jobs.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Jobs that are active or can be retried.</returns>
+    [HttpGet("Jobs")]
+    public async Task<ActionResult<IReadOnlyList<TranslationJobSummary>>> GetCurrentJobs(CancellationToken cancellationToken)
+    {
+        var jobs = await _translationCoordinator.GetCurrentJobsAsync(cancellationToken).ConfigureAwait(false);
+        return Ok(jobs.Select(ToSummary).ToArray());
     }
 
     /// <summary>
@@ -78,6 +96,35 @@ public sealed class TranslationController : ControllerBase
     }
 
     /// <summary>
+    /// Queues a new attempt for a failed translation job.
+    /// </summary>
+    /// <param name="jobId">The failed translation job identifier.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The newly queued attempt.</returns>
+    [HttpPost("Jobs/{jobId:guid}/Retry")]
+    public async Task<ActionResult<TranslationJobSummary>> RetryJob(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (jobId == Guid.Empty)
+        {
+            return BadRequest(new { message = "A job identifier is required." });
+        }
+
+        try
+        {
+            var retry = await _translationCoordinator.RetryAsync(jobId, cancellationToken).ConfigureAwait(false);
+            return AcceptedAtAction(nameof(GetJob), new { jobId = retry.Id }, ToSummary(retry));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { message = exception.Message });
+        }
+    }
+
+    /// <summary>
     /// Gets the status of a translation job.
     /// </summary>
     /// <param name="jobId">The translation job identifier.</param>
@@ -118,5 +165,17 @@ public sealed class TranslationController : ControllerBase
         {
             return NotFound();
         }
+    }
+
+    private TranslationJobSummary ToSummary(TranslationJob job)
+    {
+        var item = _libraryManager.GetItemById(job.ItemId);
+        return new TranslationJobSummary(
+            job.Id,
+            job.ItemId,
+            item?.Name,
+            job.Request.SourceLanguage,
+            job.Request.TargetLanguage,
+            job.State.ToString());
     }
 }

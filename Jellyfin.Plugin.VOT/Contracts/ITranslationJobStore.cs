@@ -28,6 +28,13 @@ public interface ITranslationJobStore
     Task<TranslationJob> AddOrGetActiveAsync(TranslationJob job, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets all translation jobs.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>All translation jobs.</returns>
+    Task<IReadOnlyList<TranslationJob>> GetAllAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets a translation job by its identifier.
     /// </summary>
     /// <param name="jobId">The identifier of the job.</param>

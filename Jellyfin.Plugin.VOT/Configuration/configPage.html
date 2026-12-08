@@ -26,6 +26,16 @@
                     </div>
                 </form>
 
+                <h2>Задания перевода</h2>
+                <p>Показываются задания в очереди, выполняющиеся и завершившиеся ошибкой. Упавшее задание можно запустить повторно.</p>
+                <div>
+                    <button id="RefreshTranslationJobs" is="emby-button" type="button" class="raised emby-button">
+                        <span>Обновить список</span>
+                    </button>
+                </div>
+                <p id="TranslationJobsStatus" role="status"></p>
+                <div id="TranslationJobs"></div>
+
                 <h2>Подключение Google Drive</h2>
                 <p>Создайте OAuth-клиент типа «TVs and Limited Input devices» в Google Cloud Console, включите Google Drive API и укажите данные клиента ниже. Плагину не нужен публичный адрес сервера: подтверждение входа выполняется по коду на странице Google.</p>
                 <div class="inputContainer">
@@ -55,8 +65,88 @@
         <script type="text/javascript">
             var VotConfig = {
                 pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f',
-                googleStatusTimer: null
+                googleStatusTimer: null,
+                translationJobsTimer: null,
+                translationJobsLoading: false
             };
+
+            function translationApi(method, path) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/Translations/' + path),
+                    contentType: 'application/json'
+                }).then(response => response.json());
+            }
+
+            function renderTranslationJobs(jobs) {
+                var container = document.querySelector('#TranslationJobs');
+                container.replaceChildren();
+                if (!jobs.length) {
+                    container.textContent = 'Нет активных или упавших заданий.';
+                    return;
+                }
+
+                var table = document.createElement('table');
+                table.className = 'tbl jobs';
+                var header = table.createTHead().insertRow();
+                ['Медиа', 'Языки', 'Состояние', 'Действие'].forEach(function (title) {
+                    var cell = document.createElement('th');
+                    cell.textContent = title;
+                    header.appendChild(cell);
+                });
+
+                var body = table.createTBody();
+                jobs.forEach(function (job) {
+                    var row = body.insertRow();
+                    var itemId = job.ItemId;
+                    var itemName = job.ItemName || itemId;
+                    var itemCell = row.insertCell();
+                    itemCell.textContent = itemName;
+                    itemCell.title = itemId;
+                    row.insertCell().textContent = job.SourceLanguage + ' → ' + job.TargetLanguage;
+
+                    var state = job.State;
+                    row.insertCell().textContent = ({ Queued: 'В очереди', Processing: 'Выполняется', Failed: 'Ошибка' })[state] || state;
+                    var actionCell = row.insertCell();
+                    if (state === 'Failed') {
+                        var retryButton = document.createElement('button');
+                        retryButton.type = 'button';
+                        retryButton.className = 'raised emby-button';
+                        retryButton.textContent = 'Запустить повторно';
+                        retryButton.addEventListener('click', function () {
+                            retryButton.disabled = true;
+                            document.querySelector('#TranslationJobsStatus').textContent = 'Добавляю повторную попытку…';
+                            translationApi('POST', 'Jobs/' + encodeURIComponent(job.Id) + '/Retry')
+                                .then(function () {
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Повторная попытка добавлена в очередь.';
+                                    return loadCurrentJobs();
+                                })
+                                .catch(function () {
+                                    retryButton.disabled = false;
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Не удалось повторно запустить задание. Возможно, для этого медиа уже выполняется перевод.';
+                                });
+                        });
+                        actionCell.appendChild(retryButton);
+                    }
+                });
+                container.appendChild(table);
+            }
+
+            function loadCurrentJobs() {
+                if (VotConfig.translationJobsLoading) {
+                    return Promise.resolve();
+                }
+
+                VotConfig.translationJobsLoading = true;
+                return translationApi('GET', 'Jobs').then(function (jobs) {
+                    renderTranslationJobs(jobs);
+                    document.querySelector('#TranslationJobsStatus').textContent = '';
+                }).catch(function () {
+                    document.querySelector('#TranslationJobsStatus').textContent = 'Не удалось загрузить список заданий перевода.';
+                }).finally(function () {
+                    VotConfig.translationJobsLoading = false;
+                });
+            }
 
             function googleApi(method, path, data) {
                 return ApiClient.ajax({
@@ -102,10 +192,25 @@
                         document.querySelector('#TargetLanguage').value = config.TargetLanguage || 'ru';
                         Dashboard.hideLoadingMsg();
                         loadGoogleStatus();
+                        loadCurrentJobs();
+                        if (!VotConfig.translationJobsTimer) {
+                            VotConfig.translationJobsTimer = setInterval(loadCurrentJobs, 10000);
+                        }
                     }).catch(function () {
                         Dashboard.hideLoadingMsg();
                     });
                 });
+
+            document.querySelector('#VotConfigPage')
+                .addEventListener('pagehide', function () {
+                    if (VotConfig.translationJobsTimer) {
+                        clearInterval(VotConfig.translationJobsTimer);
+                        VotConfig.translationJobsTimer = null;
+                    }
+                });
+
+            document.querySelector('#RefreshTranslationJobs')
+                .addEventListener('click', loadCurrentJobs);
 
             document.querySelector('#SaveGoogleCredentials')
                 .addEventListener('click', function () {

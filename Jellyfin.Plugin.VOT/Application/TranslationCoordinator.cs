@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
@@ -56,6 +57,15 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<TranslationJob>> GetCurrentJobsAsync(CancellationToken cancellationToken)
+    {
+        var jobs = await _jobStore.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return jobs
+            .Where(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Failed)
+            .ToArray();
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<TranslationJob>> GetJobsAsync(Guid itemId, CancellationToken cancellationToken)
     {
         if (itemId == Guid.Empty)
@@ -64,6 +74,34 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
         }
 
         return _jobStore.GetByItemIdAsync(itemId, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<TranslationJob> RetryAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (jobId == Guid.Empty)
+        {
+            throw new ArgumentException("A job identifier is required.", nameof(jobId));
+        }
+
+        var failedJob = await _jobStore.GetAsync(jobId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Translation job {jobId} was not found.");
+        if (failedJob.State != TranslationJobState.Failed)
+        {
+            throw new InvalidOperationException($"Translation job {jobId} is not failed and cannot be retried.");
+        }
+
+        var retry = new TranslationJob(
+            Guid.NewGuid(),
+            failedJob.Request with { Trigger = TranslationTrigger.UserRequested },
+            TranslationJobState.Queued);
+        var queuedJob = await _jobStore.AddOrGetActiveAsync(retry, cancellationToken).ConfigureAwait(false);
+        if (queuedJob.Id != retry.Id)
+        {
+            throw new InvalidOperationException($"An active translation job already exists for item {failedJob.ItemId}.");
+        }
+
+        return retry;
     }
 
     /// <inheritdoc />

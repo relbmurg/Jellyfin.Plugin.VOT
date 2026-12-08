@@ -106,6 +106,12 @@ public sealed class TranslationQueueProcessorTests
             return Task.FromResult(job);
         }
 
+        public Task<IReadOnlyList<TranslationJob>> GetAllAsync(CancellationToken cancellationToken)
+        {
+            IReadOnlyList<TranslationJob> jobs = _jobs.ToArray();
+            return Task.FromResult(jobs);
+        }
+
         public Task<TranslationJob?> GetAsync(Guid jobId, CancellationToken cancellationToken)
         {
             return Task.FromResult(_jobs.FirstOrDefault(job => job.Id == jobId));
