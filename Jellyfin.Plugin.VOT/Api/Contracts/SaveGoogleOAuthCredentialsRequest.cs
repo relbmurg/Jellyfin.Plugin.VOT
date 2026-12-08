@@ -8,5 +8,5 @@ namespace Jellyfin.Plugin.VOT.Api.Contracts;
 /// <param name="ClientId">The OAuth client identifier.</param>
 /// <param name="ClientSecret">The OAuth client secret.</param>
 public sealed record SaveGoogleOAuthCredentialsRequest(
-    [property: Required] string ClientId,
-    [property: Required] string ClientSecret);
+    [Required] string ClientId,
+    [Required] string ClientSecret);

@@ -63,6 +63,7 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
                 }
             }
         }
+        catch (OperationCanceledException) { }
         finally
         {
             _libraryManager.ItemAdded -= OnItemAdded;

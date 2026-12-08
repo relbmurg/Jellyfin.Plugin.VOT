@@ -1,4 +1,8 @@
 <Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
   <Folder Name="/.misc/">
     <File Path=".editorconfig" />
     <File Path="build.yaml" />
@@ -7,6 +11,23 @@
     <File Path="LICENSE" />
     <File Path="README.md" />
   </Folder>
+  <Project Path="../../Program Files/Jellyfin/Server/jellyfin.exe">
+    <BuildType Project="Release" />
+    <Platform Project="x64" />
+    <Properties Name="DebuggerProjectSystem">
+      <Property Name="Arguments" Value="--datadir c:\Projects\Jellyfin.Plugin.VOT\.jellyfin\" />
+      <Property Name="AttachLaunchAction" Value="No" />
+      <Property Name="Environment" Value="Default" />
+      <Property Name="Executable" Value="C:\Program Files\Jellyfin\Server\jellyfin.exe" />
+      <Property Name="IORedirection" Value="Auto" />
+      <Property Name="LaunchingEngine" Value="2e36f1d4-b23c-435d-ab41-18e608940038" />
+      <Property Name="LaunchSQLEngine" Value="No" />
+      <Property Name="PortSupplier" Value="00000000-0000-0000-0000-000000000000" />
+      <Property Name="RemoteMachine" Value="VOYAGER" />
+      <Property Name="StartingDirectory" Value="C:\Program Files\Jellyfin\Server" />
+      <Property Name="UseLegacyDebugEngines" Value="No" />
+    </Properties>
+  </Project>
   <Project Path="Jellyfin.Plugin.VOT.Tests/Jellyfin.Plugin.VOT.Tests.csproj" />
   <Project Path="Jellyfin.Plugin.VOT/Jellyfin.Plugin.VOT.csproj" />
 </Solution>

@@ -64,24 +64,25 @@
                     url: ApiClient.getUrl('VOT/Google/' + path),
                     data: data ? JSON.stringify(data) : undefined,
                     contentType: 'application/json'
-                });
+                })
+                    .then(response => response.json());
             }
 
             function showGoogleStatus(status) {
-                document.querySelector('#GoogleDriveStatus').textContent = status.message ||
-                    (status.isAuthorized ? 'Google Drive подключён.' : status.isConfigured ? 'OAuth данные сохранены.' : 'Google Drive не подключён.');
-                if (status.clientId) {
-                    document.querySelector('#GoogleClientId').value = status.clientId;
+                document.querySelector('#GoogleDriveStatus').textContent = status.Message ||
+                    (status.IsAuthorized ? 'Google Drive подключён.' : status.IsConfigured ? 'OAuth данные сохранены.' : 'Google Drive не подключён.');
+                if (status.ClientId) {
+                    document.querySelector('#GoogleClientId').value = status.ClientId;
                 }
-                document.querySelector('#GoogleDeviceCodeContainer').style.display = status.isPending ? '' : 'none';
-                if (status.isPending) {
+                document.querySelector('#GoogleDeviceCodeContainer').style.display = status.IsPending ? '' : 'none';
+                if (status.IsPending) {
                     var link = document.querySelector('#GoogleVerificationLink');
-                    link.href = status.verificationUrl;
-                    link.textContent = status.verificationUrl;
-                    document.querySelector('#GoogleDeviceCode').textContent = status.userCode;
+                    link.href = status.VerificationUrl;
+                    link.textContent = status.VerificationUrl;
+                    document.querySelector('#GoogleDeviceCode').textContent = status.UserCode;
                 }
 
-                if (!status.isPending && VotConfig.googleStatusTimer) {
+                if (!status.IsPending && VotConfig.googleStatusTimer) {
                     clearInterval(VotConfig.googleStatusTimer);
                     VotConfig.googleStatusTimer = null;
                 }
@@ -125,7 +126,7 @@
                 .addEventListener('click', function () {
                     googleApi('POST', 'DeviceAuthorization').then(function (status) {
                         showGoogleStatus(status);
-                        if (status.isPending) {
+                        if (status.IsPending) {
                             VotConfig.googleStatusTimer = setInterval(loadGoogleStatus, 3000);
                         }
                     }).catch(function () {

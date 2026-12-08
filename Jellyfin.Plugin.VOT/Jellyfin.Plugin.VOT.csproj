@@ -30,4 +30,8 @@
     <EmbeddedResource Include="Configuration\configPage.html" />
   </ItemGroup>
 
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+    <Exec Command="xcopy &quot;$(TargetDir)&quot; &quot;$(SolutionDir)\.jellyfin\plugins\Jellyfin.Plugin.VOT\&quot; /S /I /Y" />
+  </Target>
+
 </Project>

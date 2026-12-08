@@ -47,11 +47,6 @@ public sealed class GoogleOAuthController : ControllerBase
     [HttpPost("Credentials")]
     public async Task<IActionResult> SaveCredentials([FromBody] SaveGoogleOAuthCredentialsRequest request, CancellationToken cancellationToken)
     {
-        if (request is null)
-        {
-            return BadRequest(new { message = "Request body cannot be null." });
-        }
-
         await _oauthService.SaveCredentialsAsync(new GoogleOAuthCredentials(request.ClientId, request.ClientSecret), cancellationToken)
             .ConfigureAwait(false);
         return NoContent();
