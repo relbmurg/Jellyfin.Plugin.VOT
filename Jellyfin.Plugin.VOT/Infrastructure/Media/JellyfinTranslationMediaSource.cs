@@ -19,19 +19,16 @@ namespace Jellyfin.Plugin.VOT.Infrastructure.Media;
 public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 {
     private readonly ILibraryManager _libraryManager;
-    private readonly IMediaSourceManager _mediaSourceManager;
     private readonly IMediaEncoder _mediaEncoder;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyfinTranslationMediaSource"/> class.
     /// </summary>
     /// <param name="libraryManager">Provides access to library items.</param>
-    /// <param name="mediaSourceManager">Provides media stream metadata.</param>
     /// <param name="mediaEncoder">Provides Jellyfin's configured FFmpeg executable.</param>
-    public JellyfinTranslationMediaSource(ILibraryManager libraryManager, IMediaSourceManager mediaSourceManager, IMediaEncoder mediaEncoder)
+    public JellyfinTranslationMediaSource(ILibraryManager libraryManager, IMediaEncoder mediaEncoder)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
-        _mediaSourceManager = mediaSourceManager ?? throw new ArgumentNullException(nameof(mediaSourceManager));
         _mediaEncoder = mediaEncoder ?? throw new ArgumentNullException(nameof(mediaEncoder));
     }
 
@@ -39,27 +36,18 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     public Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        _ = _libraryManager.GetItemById(itemId);
-
-        IReadOnlyList<MediaAudioTrack> tracks = _mediaSourceManager.GetMediaStreams(itemId)
-            .Where(stream => stream.Type == MediaStreamType.Audio)
-            .Select(stream => new MediaAudioTrack(stream.Index, stream.Language, stream.IsDefault))
-            .ToArray();
-        return Task.FromResult(tracks);
-    }
-
-    /// <inheritdoc />
-    public Task<TimeSpan> GetMediaDurationAsync(Guid itemId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
         var item = _libraryManager.GetItemById(itemId)
             ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
-        if (item.RunTimeTicks is not > 0)
-        {
-            throw new InvalidOperationException($"Library item {itemId} does not have a known positive duration.");
-        }
 
-        return Task.FromResult(TimeSpan.FromTicks(item.RunTimeTicks.Value));
+        var mediaDuration = item.RunTimeTicks is > 0
+            ? TimeSpan.FromTicks(item.RunTimeTicks.Value)
+            : (TimeSpan?)null;
+
+        IReadOnlyList<MediaAudioTrack> tracks = item.GetMediaStreams()
+            .Where(stream => stream.Type == MediaStreamType.Audio)
+            .Select(stream => new MediaAudioTrack(stream.Index, stream.Language, stream.IsDefault, mediaDuration))
+            .ToArray();
+        return Task.FromResult(tracks);
     }
 
     /// <inheritdoc />
@@ -67,7 +55,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     {
         cancellationToken.ThrowIfCancellationRequested();
         var item = _libraryManager.GetItemById(itemId) ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
-        var audioTrack = _mediaSourceManager.GetMediaStreams(itemId)
+        var audioTrack = item.GetMediaStreams()
             .FirstOrDefault(stream => stream.Type == MediaStreamType.Audio && stream.Index == trackIndex);
         if (audioTrack is null)
         {

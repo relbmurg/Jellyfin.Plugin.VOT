@@ -102,7 +102,8 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             throw new InvalidOperationException($"No audio track in source language '{sourceLanguage}' was found for item {job.ItemId}.");
         }
 
-        var mediaDuration = await _mediaSource.GetMediaDurationAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
+        var mediaDuration = selectedTrack.MediaDuration
+            ?? throw new InvalidOperationException($"The media item for audio track {selectedTrack.Index} does not have a known positive duration.");
         using var sourceAudio = await _mediaSource.OpenAudioTrackAsync(job.ItemId, selectedTrack.Index, cancellationToken).ConfigureAwait(false);
         using var translatedAudio = await _temporaryAudioShare.ProcessWithTemporaryShareAsync(
                 sourceAudio,

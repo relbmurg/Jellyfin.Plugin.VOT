@@ -20,9 +20,9 @@ public sealed class TranslationJobHandlerTests
     {
         var mediaSource = new FakeMediaSource(
         [
-            new MediaAudioTrack(0, "en-US", false),
-            new MediaAudioTrack(1, "fr", true),
-            new MediaAudioTrack(2, "en-GB", true)
+            new MediaAudioTrack(0, "en-US", false, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(1, "fr", true, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(2, "en-GB", true, TimeSpan.FromMinutes(2))
         ]);
         var voiceOverClient = new FakeVoiceOverClient();
         var publisher = new FakeAudioTrackPublisher();
@@ -33,6 +33,7 @@ public sealed class TranslationJobHandlerTests
         await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(2);
         await Assert.That(voiceOverClient.SourceLanguage).IsEqualTo("en-GB");
         await Assert.That(voiceOverClient.TargetLanguage).IsEqualTo("ru-RU");
+        await Assert.That(voiceOverClient.MediaDuration).IsEqualTo(TimeSpan.FromMinutes(2));
         await Assert.That(publisher.TargetLanguage).IsEqualTo("ru-RU");
         await Assert.That(Convert.ToHexString(publisher.PublishedBytes ?? [])).IsEqualTo("040506");
     }
@@ -42,9 +43,9 @@ public sealed class TranslationJobHandlerTests
     {
         var mediaSource = new FakeMediaSource(
         [
-            new MediaAudioTrack(4, "fr", true),
-            new MediaAudioTrack(7, "en", false),
-            new MediaAudioTrack(9, "en", false)
+            new MediaAudioTrack(4, "fr", true, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(7, "en", false, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(9, "en", false, TimeSpan.FromMinutes(2))
         ]);
         var publisher = new FakeAudioTrackPublisher();
         var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
@@ -98,11 +99,6 @@ public sealed class TranslationJobHandlerTests
             return Task.FromResult(tracks);
         }
 
-        public Task<TimeSpan> GetMediaDurationAsync(Guid itemId, CancellationToken cancellationToken)
-        {
-            return Task.FromResult(TimeSpan.FromMinutes(2));
-        }
-
         public Task<Stream> OpenAudioTrackAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken)
         {
             OpenedTrackIndex = trackIndex;
@@ -127,6 +123,8 @@ public sealed class TranslationJobHandlerTests
 
         public string? TargetLanguage { get; private set; }
 
+        public TimeSpan MediaDuration { get; private set; }
+
         public Task<Stream> TranslateAsync(
             Uri sourceAudioUrl,
             TimeSpan mediaDuration,
@@ -136,6 +134,7 @@ public sealed class TranslationJobHandlerTests
         {
             SourceLanguage = sourceLanguage;
             TargetLanguage = targetLanguage;
+            MediaDuration = mediaDuration;
             return Task.FromResult<Stream>(new MemoryStream([4, 5, 6]));
         }
     }

@@ -52,7 +52,7 @@ Implemented groundwork includes:
 - Coordinator, queue processor, handler, and their contracts.
 - JSON-backed file job store with atomic state operations and recovery of jobs left in `Processing` after restart.
 - Translation media source, Yandex client, and external audio publisher contracts.
-- Jellyfin media adapter that enumerates audio tracks and uses Jellyfin's FFmpeg to extract a selected track into a temporary audio-only WAV without modifying the source media.
+- Jellyfin media adapter that returns audio tracks with the item's known duration and uses Jellyfin's FFmpeg to extract a selected track into a temporary audio-only WAV without modifying the source media.
 - Local external audio publisher that writes an MP3 sidecar through a same-directory temporary file and an atomic no-overwrite rename.
 - Language settings and configuration page (`en` -> `ru`).
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.

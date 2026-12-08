@@ -21,14 +21,6 @@ public interface ITranslationMediaSource
     Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the duration of a media library item.
-    /// </summary>
-    /// <param name="itemId">The identifier of the media library item.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The media duration.</returns>
-    Task<TimeSpan> GetMediaDurationAsync(Guid itemId, CancellationToken cancellationToken);
-
-    /// <summary>
     /// Opens an audio-only stream for a track in a media library item.
     /// </summary>
     /// <remarks>The caller owns and must dispose the returned stream.</remarks>
