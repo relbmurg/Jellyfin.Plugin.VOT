@@ -58,22 +58,22 @@ Implemented groundwork includes:
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
 - Google Drive temporary audio upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
 - Yandex VOT client using the unofficial protobuf API, with status polling, cancellation, timeouts, response validation, and downloaded audio held in a temporary file.
-- Dependency registration for the job store, media adapter, temporary Drive service, Yandex VOT client, and Google OAuth services.
-
-The end-to-end translation flow is not implemented yet. In particular, queue execution, the manual enqueue endpoint, and automatic enqueue on media addition remain outstanding.
+- Administrator-only endpoints to enqueue translation jobs, list jobs for an item, inspect an individual job, and cancel a job.
+- Registered translation coordinator, queue processor, and handler, with a scheduled task that processes queued jobs.
+- Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically.
+- Dependency registration for the job store, media adapter, library event subscriber, temporary Drive service, Yandex VOT client, and Google OAuth services.
+- TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, Yandex input validation, and atomic external-track publication.
 
 ## Dependencies and compatibility
 
 - Supported Jellyfin server baseline: `12.4.0`.
 - Target framework: `net10.0`.
 - Direct Jellyfin package references and the plugin manifest `targetAbi` are aligned with Jellyfin `12.4.0`.
-- No dedicated test project is currently present.
+- TUnit tests run on Microsoft Testing Platform; the repository `global.json` selects the MTP `dotnet test` runner.
 
 ## Next work
 
-1. Add the user-facing enqueue/status/cancel API and wire queue processing into Jellyfin's lifecycle/scheduler.
-2. Subscribe to the appropriate Jellyfin library event to enqueue eligible newly added media, while avoiding duplicates and respecting existing target-language tracks.
-3. Add focused tests for language/default-track selection, queue state transitions/recovery, OAuth response handling, Yandex response handling, cleanup, and atomic publication.
+1. Add focused tests for automatic library-event enqueue behavior, OAuth response handling, Yandex protocol response handling, and temporary Google Drive cleanup.
 
 ## Build and working-tree safety
 

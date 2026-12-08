@@ -52,8 +52,7 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
         }
 
         var job = new TranslationJob(Guid.NewGuid(), request, TranslationJobState.Queued);
-        await _jobStore.AddAsync(job, cancellationToken).ConfigureAwait(false);
-        return job;
+        return await _jobStore.AddOrGetActiveAsync(job, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

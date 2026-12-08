@@ -58,6 +58,37 @@ public sealed class FileTranslationJobStore : ITranslationJobStore, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<TranslationJob> AddOrGetActiveAsync(TranslationJob job, CancellationToken cancellationToken)
+    {
+        ValidateJob(job);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var jobs = await LoadJobsAsync(cancellationToken).ConfigureAwait(false);
+            var activeJob = jobs.FirstOrDefault(existingJob =>
+                existingJob.ItemId == job.ItemId
+                && existingJob.State is TranslationJobState.Queued or TranslationJobState.Processing);
+            if (activeJob is not null)
+            {
+                return activeJob;
+            }
+
+            if (jobs.Any(existingJob => existingJob.Id == job.Id))
+            {
+                throw new InvalidOperationException($"Translation job {job.Id} already exists.");
+            }
+
+            jobs.Add(job);
+            await SaveJobsAsync(jobs, cancellationToken).ConfigureAwait(false);
+            return job;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<TranslationJob?> GetAsync(Guid jobId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

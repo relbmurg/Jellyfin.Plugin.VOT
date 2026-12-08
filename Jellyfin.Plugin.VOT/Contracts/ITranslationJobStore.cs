@@ -20,6 +20,14 @@ public interface ITranslationJobStore
     Task AddAsync(TranslationJob job, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Adds a job unless an active job already exists for the same media item.
+    /// </summary>
+    /// <param name="job">The job to add.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The existing active job, or the newly added job.</returns>
+    Task<TranslationJob> AddOrGetActiveAsync(TranslationJob job, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets a translation job by its identifier.
     /// </summary>
     /// <param name="jobId">The identifier of the job.</param>

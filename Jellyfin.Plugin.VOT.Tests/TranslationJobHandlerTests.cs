@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.VOT.Application;
+using Jellyfin.Plugin.VOT.Contracts;
+using Jellyfin.Plugin.VOT.Domain.Jobs;
+using Jellyfin.Plugin.VOT.Domain.Media;
+using Microsoft.Extensions.Logging.Abstractions;
+using TUnit.Assertions;
+using TUnit.Core;
+
+namespace Jellyfin.Plugin.VOT.Tests;
+
+public sealed class TranslationJobHandlerTests
+{
+    [Test]
+    public async Task ExecuteAsync_UsesDefaultTrackMatchingConfiguredLanguage()
+    {
+        var mediaSource = new FakeMediaSource(
+        [
+            new MediaAudioTrack(0, "en-US", false),
+            new MediaAudioTrack(1, "fr", true),
+            new MediaAudioTrack(2, "en-GB", true)
+        ]);
+        var voiceOverClient = new FakeVoiceOverClient();
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, voiceOverClient, publisher);
+
+        await handler.ExecuteAsync(CreateJob("en-GB", "ru-RU"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(2);
+        await Assert.That(voiceOverClient.SourceLanguage).IsEqualTo("en-GB");
+        await Assert.That(voiceOverClient.TargetLanguage).IsEqualTo("ru-RU");
+        await Assert.That(publisher.TargetLanguage).IsEqualTo("ru-RU");
+        await Assert.That(Convert.ToHexString(publisher.PublishedBytes ?? [])).IsEqualTo("040506");
+    }
+
+    [Test]
+    public async Task ExecuteAsync_UsesFirstSourceTrackWhenNoneIsDefault()
+    {
+        var mediaSource = new FakeMediaSource(
+        [
+            new MediaAudioTrack(4, "fr", true),
+            new MediaAudioTrack(7, "en", false),
+            new MediaAudioTrack(9, "en", false)
+        ]);
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
+
+        await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(7);
+        await Assert.That(publisher.PublishCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExecuteAsync_SkipsWhenTargetLanguageTrackAlreadyExists()
+    {
+        var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "ru-RU", true)]);
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
+
+        await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsNull();
+        await Assert.That(publisher.PublishCount).IsEqualTo(0);
+    }
+
+    private static TranslationJobHandler CreateHandler(
+        FakeMediaSource mediaSource,
+        FakeVoiceOverClient voiceOverClient,
+        FakeAudioTrackPublisher publisher)
+    {
+        return new TranslationJobHandler(
+            mediaSource,
+            new FakeTemporaryAudioShare(),
+            voiceOverClient,
+            publisher,
+            NullLogger<TranslationJobHandler>.Instance);
+    }
+
+    private static TranslationJob CreateJob(string sourceLanguage, string targetLanguage)
+    {
+        return new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(Guid.NewGuid(), sourceLanguage, targetLanguage, TranslationTrigger.UserRequested),
+            TranslationJobState.Processing);
+    }
+
+    private sealed class FakeMediaSource(IReadOnlyList<MediaAudioTrack> tracks) : ITranslationMediaSource
+    {
+        public int? OpenedTrackIndex { get; private set; }
+
+        public Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(tracks);
+        }
+
+        public Task<TimeSpan> GetMediaDurationAsync(Guid itemId, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(TimeSpan.FromMinutes(2));
+        }
+
+        public Task<Stream> OpenAudioTrackAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken)
+        {
+            OpenedTrackIndex = trackIndex;
+            return Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+        }
+    }
+
+    private sealed class FakeTemporaryAudioShare : ITemporaryAudioShare
+    {
+        public Task<Stream> ProcessWithTemporaryShareAsync(
+            Stream audio,
+            Func<Uri, CancellationToken, Task<Stream>> processSharedAudioAsync,
+            CancellationToken cancellationToken)
+        {
+            return processSharedAudioAsync(new Uri("https://example.invalid/audio"), cancellationToken);
+        }
+    }
+
+    private sealed class FakeVoiceOverClient : IYandexVoiceOverClient
+    {
+        public string? SourceLanguage { get; private set; }
+
+        public string? TargetLanguage { get; private set; }
+
+        public Task<Stream> TranslateAsync(
+            Uri sourceAudioUrl,
+            TimeSpan mediaDuration,
+            string sourceLanguage,
+            string targetLanguage,
+            CancellationToken cancellationToken)
+        {
+            SourceLanguage = sourceLanguage;
+            TargetLanguage = targetLanguage;
+            return Task.FromResult<Stream>(new MemoryStream([4, 5, 6]));
+        }
+    }
+
+    private sealed class FakeAudioTrackPublisher : IExternalAudioTrackPublisher
+    {
+        public string? TargetLanguage { get; private set; }
+
+        public byte[]? PublishedBytes { get; private set; }
+
+        public int PublishCount { get; private set; }
+
+        public async Task PublishAsync(Guid itemId, string targetLanguage, Stream translatedAudio, CancellationToken cancellationToken)
+        {
+            TargetLanguage = targetLanguage;
+            PublishCount++;
+            using var contents = new MemoryStream();
+            await translatedAudio.CopyToAsync(contents, cancellationToken);
+            PublishedBytes = contents.ToArray();
+        }
+    }
+}

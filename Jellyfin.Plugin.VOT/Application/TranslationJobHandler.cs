@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
@@ -16,7 +15,7 @@ namespace Jellyfin.Plugin.VOT.Application;
 public sealed class TranslationJobHandler : ITranslationJobHandler
 {
     private readonly ITranslationMediaSource _mediaSource;
-    private readonly GoogleDriveTemporaryAudioShare _temporaryAudioShare;
+    private readonly ITemporaryAudioShare _temporaryAudioShare;
     private readonly IYandexVoiceOverClient _voiceOverClient;
     private readonly IExternalAudioTrackPublisher _audioTrackPublisher;
     private readonly ILogger<TranslationJobHandler> _logger;
@@ -31,7 +30,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
     /// <param name="logger">The logger.</param>
     public TranslationJobHandler(
         ITranslationMediaSource mediaSource,
-        GoogleDriveTemporaryAudioShare temporaryAudioShare,
+        ITemporaryAudioShare temporaryAudioShare,
         IYandexVoiceOverClient voiceOverClient,
         IExternalAudioTrackPublisher audioTrackPublisher,
         ILogger<TranslationJobHandler> logger)
@@ -61,7 +60,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             throw new InvalidOperationException("The translation request does not specify a target language.");
         }
 
-        if (LanguagesMatch(sourceLanguage, targetLanguage))
+        if (TranslationLanguageMatcher.LanguagesMatch(sourceLanguage, targetLanguage))
         {
             throw new InvalidOperationException("The source and target languages must be different.");
         }
@@ -69,7 +68,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
         var audioTracks = await _mediaSource.GetAudioTracksAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
         foreach (var track in audioTracks)
         {
-            if (LanguageMatches(track.Language, targetLanguage))
+            if (TranslationLanguageMatcher.Matches(track.Language, targetLanguage))
             {
                 _logger.LogInformation(
                     "Skipping translation job {JobId} for item {ItemId}: an audio track in {Language} already exists.",
@@ -84,7 +83,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
         MediaAudioTrack? firstSourceTrack = null;
         foreach (var track in audioTracks)
         {
-            if (!LanguageMatches(track.Language, sourceLanguage))
+            if (!TranslationLanguageMatcher.Matches(track.Language, sourceLanguage))
             {
                 continue;
             }
@@ -113,33 +112,5 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
 
         await _audioTrackPublisher.PublishAsync(job.ItemId, targetLanguage, translatedAudio, cancellationToken)
             .ConfigureAwait(false);
-    }
-
-    private static bool LanguageMatches(string? mediaLanguage, string requestedLanguage)
-    {
-        if (string.IsNullOrWhiteSpace(mediaLanguage))
-        {
-            return false;
-        }
-
-        return string.Equals(NormalizeLanguage(mediaLanguage), NormalizeLanguage(requestedLanguage), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool LanguagesMatch(string firstLanguage, string secondLanguage)
-    {
-        return string.Equals(NormalizeLanguage(firstLanguage), NormalizeLanguage(secondLanguage), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string NormalizeLanguage(string language)
-    {
-        var languageSubtag = language.Trim().Replace('_', '-').Split('-', 2)[0];
-        try
-        {
-            return CultureInfo.GetCultureInfo(languageSubtag).ThreeLetterISOLanguageName;
-        }
-        catch (CultureNotFoundException)
-        {
-            return languageSubtag;
-        }
     }
 }

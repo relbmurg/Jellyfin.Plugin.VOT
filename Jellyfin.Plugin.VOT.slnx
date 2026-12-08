@@ -7,5 +7,6 @@
     <File Path="LICENSE" />
     <File Path="README.md" />
   </Folder>
+  <Project Path="Jellyfin.Plugin.VOT.Tests/Jellyfin.Plugin.VOT.Tests.csproj" />
   <Project Path="Jellyfin.Plugin.VOT/Jellyfin.Plugin.VOT.csproj" />
 </Solution>

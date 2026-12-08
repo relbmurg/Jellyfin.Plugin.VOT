@@ -10,13 +10,14 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.VOT.Contracts;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.GoogleDrive;
 
 /// <summary>
 /// Uploads audio to Google Drive, grants temporary public read access, and removes both after processing.
 /// </summary>
-public sealed class GoogleDriveTemporaryAudioShare
+public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
 {
     private const string DriveApiBaseUrl = "https://www.googleapis.com/drive/v3/files";
     private const string DriveUploadBaseUrl = "https://www.googleapis.com/upload/drive/v3/files";
