@@ -2,17 +2,20 @@
 
 ## Project goal
 
-Jellyfin plugin for generating a Russian voice-over track for English-language films and series using Yandex's unofficial video translation service.
+Jellyfin plugin for generating Russian voice-over audio and optional subtitles for English-language films and series using Yandex's unofficial video translation service.
 
 ## Product requirements
 
 - Never modify the original media file.
-- Save the translation as a separate external audio track beside the original media file. The output audio format is flexible.
+- Save translated audio and any returned subtitles as separate sidecar files beside the original media file. Subtitles are optional; save audio if Yandex returns no subtitles.
+- Do not mix the translated voice with the original audio in the current implementation scope.
 - Support automatic translation after media is added and manual requests through the Jellyfin API.
 - Skip translation if an audio track in the target language already exists.
 - Select the source track from the configured source language: prefer the track Jellyfin marks as default; otherwise use the first track in that language.
 - Default language pair: `en` to `ru`.
-- A temporary audio-only copy may be uploaded to Google Drive for translation. Share it only as needed and revoke public-link access and delete the temporary cloud copy when processing finishes or fails.
+- Create a lightweight MP4 for translation: black video at 256×144 and 1 FPS, with the selected original audio track encoded as stereo AAC at 96 kbit/s.
+- Upload only the lightweight copy to Google Drive. Share it only while Yandex processes it, then revoke public-link access and delete the temporary cloud copy on success, failure, or cancellation.
+- Request translated audio and optional subtitles from Yandex VOT, download and validate the returned artifacts, then publish the sidecar files next to the original video.
 
 ## Decisions and constraints
 
@@ -51,19 +54,21 @@ Implemented groundwork includes:
 - Translation request/job models and states.
 - Coordinator, queue processor, handler, and their contracts.
 - JSON-backed file job store with atomic state operations and recovery of jobs left in `Processing` after restart.
-- Translation media source, Yandex client, and external audio publisher contracts.
-- Jellyfin media adapter that returns audio tracks with the item's known duration and uses Jellyfin's FFmpeg to extract a selected track into a temporary audio-only WAV without modifying the source media.
-- Local external audio publisher that writes an MP3 sidecar through a same-directory temporary file and an atomic no-overwrite rename.
+- Translation media source, Yandex client, temporary cloud share, and external media publisher contracts.
+- Jellyfin media adapter that returns audio tracks with the item's known duration and uses Jellyfin's FFmpeg to create a temporary MP4 with black 256×144 video at 1 FPS and the selected audio track encoded as stereo AAC at 96 kbit/s. The source media is not modified.
+- Google Drive temporary-media workflow that uploads the MP4, creates a temporary public link, and revokes the permission and deletes the cloud copy after processing, including failure or cancellation.
+- Yandex VOT client that requests translated audio and optional subtitles, validates and downloads the audio, converts returned subtitle cues to SRT, and continues successfully when subtitles are unavailable.
+- Local external translation publisher that writes an MP3 sidecar and, when available, an SRT sidecar beside the original media through temporary files and no-overwrite renames.
 - Language settings and configuration page (`en` -> `ru`).
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
-- Google Drive temporary audio upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
-- Yandex VOT client using the unofficial protobuf API, with status polling, cancellation, timeouts, response validation, and downloaded audio held in a temporary file.
+- Google Drive temporary MP4 upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
+- Yandex VOT client using the unofficial protobuf API, with audio and subtitle requests, status polling, cancellation, timeouts, response validation, and downloaded artifacts held in temporary files.
 - Administrator-only endpoints to enqueue translation jobs, list current and failed jobs, inspect an individual job, retry failed jobs, and cancel a job.
 - Translation API responses preserve DTO property names in PascalCase; the configuration page reads those fields directly.
 - Registered translation coordinator, queue processor, and handler, with a scheduled task that processes queued jobs.
 - Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically.
 - Dependency registration for the job store, media adapter, library event subscriber, temporary Drive service, Yandex VOT client, and Google OAuth services.
-- TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, Yandex input validation, and atomic external-track publication.
+- TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, temporary Drive cleanup, Yandex input and response handling, and audio/subtitle sidecar publication.
 
 ## Dependencies and compatibility
 
@@ -74,7 +79,9 @@ Implemented groundwork includes:
 
 ## Next work
 
-1. Add focused tests for automatic library-event enqueue behavior, OAuth response handling, Yandex protocol response handling, and temporary Google Drive cleanup.
+1. Add focused tests for automatic library-event enqueue behavior and OAuth response handling.
+2. Verify lightweight MP4 generation against the FFmpeg version bundled with supported Jellyfin deployments; current tests cover orchestration but do not execute FFmpeg.
+3. Keep translated-audio/original-audio mixing out of scope until a separate requirement defines its behavior.
 
 ## Build and working-tree safety
 

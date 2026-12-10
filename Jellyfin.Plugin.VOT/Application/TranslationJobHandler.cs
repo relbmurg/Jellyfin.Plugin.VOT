@@ -15,30 +15,30 @@ namespace Jellyfin.Plugin.VOT.Application;
 public sealed class TranslationJobHandler : ITranslationJobHandler
 {
     private readonly ITranslationMediaSource _mediaSource;
-    private readonly ITemporaryAudioShare _temporaryAudioShare;
+    private readonly ITemporaryMediaShare _temporaryMediaShare;
     private readonly IYandexVoiceOverClient _voiceOverClient;
-    private readonly IExternalAudioTrackPublisher _audioTrackPublisher;
+    private readonly IExternalTranslationPublisher _translationPublisher;
     private readonly ILogger<TranslationJobHandler> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslationJobHandler"/> class.
     /// </summary>
     /// <param name="mediaSource">Provides audio tracks from library items.</param>
-    /// <param name="temporaryAudioShare">Uploads and temporarily shares the selected audio track.</param>
-    /// <param name="voiceOverClient">Translates audio using Yandex.</param>
-    /// <param name="audioTrackPublisher">Publishes translated audio as an external track.</param>
+    /// <param name="temporaryMediaShare">Uploads and temporarily shares the lightweight video copy.</param>
+    /// <param name="voiceOverClient">Translates video using Yandex.</param>
+    /// <param name="translationPublisher">Publishes translated audio and subtitles as sidecars.</param>
     /// <param name="logger">The logger.</param>
     public TranslationJobHandler(
         ITranslationMediaSource mediaSource,
-        ITemporaryAudioShare temporaryAudioShare,
+        ITemporaryMediaShare temporaryMediaShare,
         IYandexVoiceOverClient voiceOverClient,
-        IExternalAudioTrackPublisher audioTrackPublisher,
+        IExternalTranslationPublisher translationPublisher,
         ILogger<TranslationJobHandler> logger)
     {
         _mediaSource = mediaSource ?? throw new ArgumentNullException(nameof(mediaSource));
-        _temporaryAudioShare = temporaryAudioShare ?? throw new ArgumentNullException(nameof(temporaryAudioShare));
+        _temporaryMediaShare = temporaryMediaShare ?? throw new ArgumentNullException(nameof(temporaryMediaShare));
         _voiceOverClient = voiceOverClient ?? throw new ArgumentNullException(nameof(voiceOverClient));
-        _audioTrackPublisher = audioTrackPublisher ?? throw new ArgumentNullException(nameof(audioTrackPublisher));
+        _translationPublisher = translationPublisher ?? throw new ArgumentNullException(nameof(translationPublisher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -104,14 +104,19 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
 
         var mediaDuration = selectedTrack.MediaDuration
             ?? throw new InvalidOperationException($"The media item for audio track {selectedTrack.Index} does not have a known positive duration.");
-        using var sourceAudio = await _mediaSource.OpenAudioTrackAsync(job.ItemId, selectedTrack.Index, cancellationToken).ConfigureAwait(false);
-        using var translatedAudio = await _temporaryAudioShare.ProcessWithTemporaryShareAsync(
-                sourceAudio,
-                (sourceAudioUrl, token) => _voiceOverClient.TranslateAsync(sourceAudioUrl, mediaDuration, sourceLanguage, targetLanguage, token),
+        using var sourceVideo = await _mediaSource.OpenLightweightVideoCopyAsync(job.ItemId, selectedTrack.Index, cancellationToken).ConfigureAwait(false);
+        using var translatedMedia = await _temporaryMediaShare.ProcessWithTemporaryShareAsync(
+                sourceVideo,
+                (sourceVideoUrl, token) => _voiceOverClient.TranslateAsync(sourceVideoUrl, mediaDuration, sourceLanguage, targetLanguage, token),
                 cancellationToken)
             .ConfigureAwait(false);
 
-        await _audioTrackPublisher.PublishAsync(job.ItemId, targetLanguage, translatedAudio, cancellationToken)
+        await _translationPublisher.PublishAsync(
+                job.ItemId,
+                targetLanguage,
+                translatedMedia.Audio,
+                translatedMedia.Subtitles,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 }

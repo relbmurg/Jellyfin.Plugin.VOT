@@ -27,13 +27,13 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         ArgumentNullException.ThrowIfNull(serviceCollection);
         ArgumentNullException.ThrowIfNull(applicationHost);
         serviceCollection.AddHttpClient(nameof(GoogleDriveOAuthService));
-        serviceCollection.AddHttpClient(nameof(GoogleDriveTemporaryAudioShare));
+        serviceCollection.AddHttpClient(nameof(GoogleDriveTemporaryMediaShare));
         serviceCollection.AddHttpClient(nameof(YandexVoiceOverClient), client => client.Timeout = Timeout.InfiniteTimeSpan);
         serviceCollection.AddSingleton<IYandexVoiceOverClient, YandexVoiceOverClient>();
-        serviceCollection.AddSingleton<ITemporaryAudioShare, GoogleDriveTemporaryAudioShare>();
+        serviceCollection.AddSingleton<ITemporaryMediaShare, GoogleDriveTemporaryMediaShare>();
         serviceCollection.AddSingleton<ITranslationJobStore, FileTranslationJobStore>();
         serviceCollection.AddSingleton<ITranslationMediaSource, JellyfinTranslationMediaSource>();
-        serviceCollection.AddSingleton<IExternalAudioTrackPublisher, LocalExternalAudioTrackPublisher>();
+        serviceCollection.AddSingleton<IExternalTranslationPublisher, LocalExternalTranslationPublisher>();
         serviceCollection.AddSingleton<ITranslationJobHandler, TranslationJobHandler>();
         serviceCollection.AddSingleton<ITranslationQueueProcessor, TranslationQueueProcessor>();
         serviceCollection.AddSingleton<ITranslationCoordinator, TranslationCoordinator>();

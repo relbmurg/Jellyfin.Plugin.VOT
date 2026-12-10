@@ -8,7 +8,7 @@ using Jellyfin.Plugin.VOT.Domain.Media;
 namespace Jellyfin.Plugin.VOT.Contracts;
 
 /// <summary>
-/// Provides audio-track metadata and audio streams for library items.
+/// Provides audio-track metadata and lightweight video copies for library items.
 /// </summary>
 public interface ITranslationMediaSource
 {
@@ -21,12 +21,12 @@ public interface ITranslationMediaSource
     Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Opens an audio-only stream for a track in a media library item.
+    /// Creates a lightweight MP4 containing the selected audio track and a black video stream.
     /// </summary>
     /// <remarks>The caller owns and must dispose the returned stream.</remarks>
     /// <param name="itemId">The identifier of the media library item.</param>
     /// <param name="trackIndex">The stream index of the audio track.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The audio stream.</returns>
-    Task<Stream> OpenAudioTrackAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken);
+    /// <returns>The lightweight video stream.</returns>
+    Task<Stream> OpenLightweightVideoCopyAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken);
 }

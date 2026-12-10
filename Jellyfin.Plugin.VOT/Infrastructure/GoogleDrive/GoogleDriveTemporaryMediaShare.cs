@@ -11,69 +11,70 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
+using Jellyfin.Plugin.VOT.Domain.Media;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.GoogleDrive;
 
 /// <summary>
-/// Uploads audio to Google Drive, grants temporary public read access, and removes both after processing.
+/// Uploads a lightweight video to Google Drive, grants temporary public read access, and removes both after processing.
 /// </summary>
-public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
+public sealed class GoogleDriveTemporaryMediaShare : ITemporaryMediaShare
 {
     private const string DriveApiBaseUrl = "https://www.googleapis.com/drive/v3/files";
     private const string DriveUploadBaseUrl = "https://www.googleapis.com/upload/drive/v3/files";
     private const string DownloadUrlBase = "https://drive.google.com/uc?export=download&id=";
-    private const string AudioFileName = "jellyfin-vot-audio.wav";
+    private const string MediaFileName = "jellyfin-vot-video.mp4";
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly GoogleDriveOAuthService _oauthService;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="GoogleDriveTemporaryAudioShare"/> class.
+    /// Initializes a new instance of the <see cref="GoogleDriveTemporaryMediaShare"/> class.
     /// </summary>
     /// <param name="httpClientFactory">Creates Drive API clients.</param>
     /// <param name="oauthService">Provides a valid encrypted OAuth token.</param>
-    public GoogleDriveTemporaryAudioShare(IHttpClientFactory httpClientFactory, GoogleDriveOAuthService oauthService)
+    public GoogleDriveTemporaryMediaShare(IHttpClientFactory httpClientFactory, GoogleDriveOAuthService oauthService)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _oauthService = oauthService ?? throw new ArgumentNullException(nameof(oauthService));
     }
 
     /// <summary>
-    /// Temporarily uploads audio and grants anonymous read access while the callback processes its download URL.
+    /// Temporarily uploads media and grants anonymous read access while the callback processes its download URL.
     /// </summary>
-    /// <param name="audio">The audio stream to upload. This method does not dispose it.</param>
-    /// <param name="processSharedAudioAsync">Processes the temporary public download URL.</param>
+    /// <param name="media">The media stream to upload. This method does not dispose it.</param>
+    /// <param name="processSharedMediaAsync">Processes the temporary public download URL.</param>
     /// <param name="cancellationToken">A token to cancel upload or processing.</param>
-    /// <returns>The audio produced by the callback.</returns>
-    public async Task<Stream> ProcessWithTemporaryShareAsync(
-        Stream audio,
-        Func<Uri, CancellationToken, Task<Stream>> processSharedAudioAsync,
+    /// <returns>The translated media produced by the callback.</returns>
+    public async Task<TranslationResult> ProcessWithTemporaryShareAsync(
+        Stream media,
+        Func<Uri, CancellationToken, Task<TranslationResult>> processSharedMediaAsync,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(audio);
-        ArgumentNullException.ThrowIfNull(processSharedAudioAsync);
-        if (!audio.CanRead)
+        ArgumentNullException.ThrowIfNull(media);
+        ArgumentNullException.ThrowIfNull(processSharedMediaAsync);
+        if (!media.CanRead)
         {
-            throw new ArgumentException("The audio stream must be readable.", nameof(audio));
+            throw new ArgumentException("The media stream must be readable.", nameof(media));
         }
 
         string? fileId = null;
         string? permissionId = null;
-        Stream? result = null;
+        TranslationResult? result = null;
         Exception? operationException = null;
         try
         {
             var accessToken = await _oauthService.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            fileId = await CreateAudioFileAsync(accessToken).ConfigureAwait(false);
+            fileId = await CreateMediaFileAsync(accessToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            await UploadAudioContentAsync(audio, fileId, accessToken, cancellationToken).ConfigureAwait(false);
+            await UploadMediaContentAsync(media, fileId, accessToken, cancellationToken).ConfigureAwait(false);
             permissionId = await CreatePublicReadPermissionAsync(fileId, accessToken, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
             var downloadUrl = new Uri(DownloadUrlBase + Uri.EscapeDataString(fileId), UriKind.Absolute);
-            result = await processSharedAudioAsync(downloadUrl, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("The audio processor returned no translated audio stream.");
+            result = await processSharedMediaAsync(downloadUrl, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The media processor returned no translated result.");
         }
         catch (Exception exception)
         {
@@ -85,7 +86,7 @@ public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
         {
             try
             {
-                await result.DisposeAsync().ConfigureAwait(false);
+                result.Dispose();
             }
             catch (Exception exception)
             {
@@ -109,19 +110,19 @@ public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
             throw new AggregateException("Temporary Google Drive cleanup was incomplete.", cleanupExceptions);
         }
 
-        return result ?? throw new InvalidOperationException("The temporary Google Drive operation returned no audio stream.");
+        return result ?? throw new InvalidOperationException("The temporary Google Drive operation returned no translated result.");
     }
 
-    private async Task<string> CreateAudioFileAsync(string accessToken)
+    private async Task<string> CreateMediaFileAsync(string accessToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{DriveApiBaseUrl}?fields=id");
         request.Content = new StringContent(
-            JsonSerializer.Serialize(new { name = AudioFileName, mimeType = "audio/wav" }),
+            JsonSerializer.Serialize(new { name = MediaFileName, mimeType = "video/mp4" }),
             Encoding.UTF8,
             "application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         // Finish creation to capture the file ID, so cancellation can still clean up the cloud file.
-        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryAudioShare))
+        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryMediaShare))
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
             .ConfigureAwait(false);
         var responseBody = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
@@ -138,21 +139,21 @@ public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
         return fileIdElement.GetString()!;
     }
 
-    private async Task UploadAudioContentAsync(Stream audio, string fileId, string accessToken, CancellationToken cancellationToken)
+    private async Task UploadMediaContentAsync(Stream media, string fileId, string accessToken, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Patch,
             $"{DriveUploadBaseUrl}/{Uri.EscapeDataString(fileId)}?uploadType=media")
         {
-            Content = new StreamContent(new NonDisposingStream(audio))
+            Content = new StreamContent(new NonDisposingStream(media))
         };
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("video/mp4");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryAudioShare))
+        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryMediaShare))
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         var responseBody = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
-        EnsureSuccess(response.StatusCode, responseBody, "Google Drive audio upload");
+        EnsureSuccess(response.StatusCode, responseBody, "Google Drive media upload");
     }
 
     private async Task<string> CreatePublicReadPermissionAsync(string fileId, string accessToken, CancellationToken cancellationToken)
@@ -160,7 +161,7 @@ public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{DriveApiBaseUrl}/{Uri.EscapeDataString(fileId)}/permissions?fields=id");
         request.Content = new StringContent("{\"type\":\"anyone\",\"role\":\"reader\"}", Encoding.UTF8, "application/json");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryAudioShare))
+        using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryMediaShare))
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         var responseBody = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
@@ -221,7 +222,7 @@ public sealed class GoogleDriveTemporaryAudioShare : ITemporaryAudioShare
         {
             using var request = new HttpRequestMessage(HttpMethod.Delete, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryAudioShare))
+            using var response = await _httpClientFactory.CreateClient(nameof(GoogleDriveTemporaryMediaShare))
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, CancellationToken.None)
                 .ConfigureAwait(false);
             var responseBody = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);

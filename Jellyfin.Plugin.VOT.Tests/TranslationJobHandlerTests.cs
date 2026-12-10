@@ -36,6 +36,7 @@ public sealed class TranslationJobHandlerTests
         await Assert.That(voiceOverClient.MediaDuration).IsEqualTo(TimeSpan.FromMinutes(2));
         await Assert.That(publisher.TargetLanguage).IsEqualTo("ru-RU");
         await Assert.That(Convert.ToHexString(publisher.PublishedBytes ?? [])).IsEqualTo("040506");
+        await Assert.That(publisher.PublishedSubtitleBytes).IsNotNull();
     }
 
     [Test]
@@ -69,6 +70,20 @@ public sealed class TranslationJobHandlerTests
         await Assert.That(publisher.PublishCount).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task ExecuteAsync_PublishesAudioWhenYandexReturnsNoSubtitles()
+    {
+        var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "en", true, TimeSpan.FromMinutes(2))]);
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(includeSubtitles: false), publisher);
+
+        await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None);
+
+        await Assert.That(publisher.PublishCount).IsEqualTo(1);
+        await Assert.That(publisher.PublishedBytes).IsNotNull();
+        await Assert.That(publisher.PublishedSubtitleBytes).IsNull();
+    }
+
     private static TranslationJobHandler CreateHandler(
         FakeMediaSource mediaSource,
         FakeVoiceOverClient voiceOverClient,
@@ -76,7 +91,7 @@ public sealed class TranslationJobHandlerTests
     {
         return new TranslationJobHandler(
             mediaSource,
-            new FakeTemporaryAudioShare(),
+            new FakeTemporaryMediaShare(),
             voiceOverClient,
             publisher,
             NullLogger<TranslationJobHandler>.Instance);
@@ -99,25 +114,25 @@ public sealed class TranslationJobHandlerTests
             return Task.FromResult(tracks);
         }
 
-        public Task<Stream> OpenAudioTrackAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken)
+        public Task<Stream> OpenLightweightVideoCopyAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken)
         {
             OpenedTrackIndex = trackIndex;
             return Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
         }
     }
 
-    private sealed class FakeTemporaryAudioShare : ITemporaryAudioShare
+    private sealed class FakeTemporaryMediaShare : ITemporaryMediaShare
     {
-        public Task<Stream> ProcessWithTemporaryShareAsync(
-            Stream audio,
-            Func<Uri, CancellationToken, Task<Stream>> processSharedAudioAsync,
+        public Task<TranslationResult> ProcessWithTemporaryShareAsync(
+            Stream media,
+            Func<Uri, CancellationToken, Task<TranslationResult>> processSharedMediaAsync,
             CancellationToken cancellationToken)
         {
-            return processSharedAudioAsync(new Uri("https://example.invalid/audio"), cancellationToken);
+            return processSharedMediaAsync(new Uri("https://example.invalid/video.mp4"), cancellationToken);
         }
     }
 
-    private sealed class FakeVoiceOverClient : IYandexVoiceOverClient
+    private sealed class FakeVoiceOverClient(bool includeSubtitles = true) : IYandexVoiceOverClient
     {
         public string? SourceLanguage { get; private set; }
 
@@ -125,8 +140,8 @@ public sealed class TranslationJobHandlerTests
 
         public TimeSpan MediaDuration { get; private set; }
 
-        public Task<Stream> TranslateAsync(
-            Uri sourceAudioUrl,
+        public Task<TranslationResult> TranslateAsync(
+            Uri sourceVideoUrl,
             TimeSpan mediaDuration,
             string sourceLanguage,
             string targetLanguage,
@@ -135,25 +150,40 @@ public sealed class TranslationJobHandlerTests
             SourceLanguage = sourceLanguage;
             TargetLanguage = targetLanguage;
             MediaDuration = mediaDuration;
-            return Task.FromResult<Stream>(new MemoryStream([4, 5, 6]));
+            Stream? subtitles = includeSubtitles ? new MemoryStream(System.Text.Encoding.UTF8.GetBytes("1\r\n00:00:00,000 --> 00:00:01,000\r\nText\r\n\r\n")) : null;
+            return Task.FromResult(new TranslationResult(new MemoryStream([4, 5, 6]), subtitles));
         }
     }
 
-    private sealed class FakeAudioTrackPublisher : IExternalAudioTrackPublisher
+    private sealed class FakeAudioTrackPublisher : IExternalTranslationPublisher
     {
         public string? TargetLanguage { get; private set; }
 
         public byte[]? PublishedBytes { get; private set; }
 
+        public byte[]? PublishedSubtitleBytes { get; private set; }
+
         public int PublishCount { get; private set; }
 
-        public async Task PublishAsync(Guid itemId, string targetLanguage, Stream translatedAudio, CancellationToken cancellationToken)
+        public async Task PublishAsync(
+            Guid itemId,
+            string targetLanguage,
+            Stream translatedAudio,
+            Stream? translatedSubtitles,
+            CancellationToken cancellationToken)
         {
             TargetLanguage = targetLanguage;
             PublishCount++;
             using var contents = new MemoryStream();
             await translatedAudio.CopyToAsync(contents, cancellationToken);
             PublishedBytes = contents.ToArray();
+            if (translatedSubtitles is not null)
+            {
+                using var subtitleContents = new MemoryStream();
+                await translatedSubtitles.CopyToAsync(subtitleContents, cancellationToken);
+                PublishedSubtitleBytes = subtitleContents.ToArray();
+            }
         }
+
     }
 }

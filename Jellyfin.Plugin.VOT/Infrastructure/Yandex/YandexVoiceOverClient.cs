@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -9,9 +10,12 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
+using Jellyfin.Plugin.VOT.Domain.Media;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.Yandex;
 
@@ -26,7 +30,9 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
     private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 YaBrowser/26.11.0.0 Safari/537.36";
     private const string SessionPath = "/session/create";
     private const string TranslationPath = "/video-translation/translate";
+    private const string SubtitlesPath = "/video-subtitles/get-subtitles";
     private const long MaximumAudioBytes = 1024L * 1024 * 1024;
+    private const int MaximumSubtitleResponseBytes = 16 * 1024 * 1024;
     private const int MaximumProtocolResponseBytes = 1024 * 1024;
     private const int MaximumDownloadAttempts = 4;
     private const int MaximumConsecutiveRequestFailures = 5;
@@ -37,25 +43,40 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
     private static readonly TimeSpan MinimumPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BusyRetryInterval = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan MaximumSessionAge = TimeSpan.FromHours(1);
+    private static readonly TimeSpan[] SubtitleRetryIntervals =
+    [
+        TimeSpan.Zero,
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10),
+        TimeSpan.FromSeconds(15)
+    ];
 
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<YandexVoiceOverClient> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="YandexVoiceOverClient"/> class.
     /// </summary>
     /// <param name="httpClientFactory">Creates HTTP clients.</param>
-    public YandexVoiceOverClient(IHttpClientFactory httpClientFactory)
+    /// <param name="logger">Logs optional subtitle retrieval failures.</param>
+    public YandexVoiceOverClient(IHttpClientFactory httpClientFactory, ILogger<YandexVoiceOverClient> logger)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <inheritdoc />
-    public async Task<Stream> TranslateAsync(Uri sourceAudioUrl, TimeSpan mediaDuration, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken)
+    public async Task<TranslationResult> TranslateAsync(
+        Uri sourceVideoUrl,
+        TimeSpan mediaDuration,
+        string sourceLanguage,
+        string targetLanguage,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(sourceAudioUrl);
-        if (sourceAudioUrl.Scheme != Uri.UriSchemeHttps)
+        ArgumentNullException.ThrowIfNull(sourceVideoUrl);
+        if (sourceVideoUrl.Scheme != Uri.UriSchemeHttps)
         {
-            throw new ArgumentException("The shared audio URL must use HTTPS.", nameof(sourceAudioUrl));
+            throw new ArgumentException("The shared video URL must use HTTPS.", nameof(sourceVideoUrl));
         }
 
         if (mediaDuration <= TimeSpan.Zero || mediaDuration > TimeSpan.FromHours(4))
@@ -81,7 +102,7 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                 {
                     session = await EnsureSessionAsync(session, operationToken).ConfigureAwait(false);
                     var requestBody = EncodeTranslationRequest(
-                        sourceAudioUrl.AbsoluteUri,
+                        sourceVideoUrl.AbsoluteUri,
                         mediaDuration.TotalSeconds,
                         requestLanguage,
                         responseLanguage);
@@ -89,6 +110,7 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                             TranslationPath,
                             requestBody,
                             session,
+                            "Vtrans",
                             operationToken)
                         .ConfigureAwait(false);
                     var translation = DecodeTranslationResponse(responseBytes);
@@ -104,7 +126,25 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                                 throw new InvalidDataException("Yandex reported a completed translation without an audio URL.");
                             }
 
-                            return await DownloadAudioAsync(translation.AudioUrl, operationToken).ConfigureAwait(false);
+                            var audio = await DownloadAudioAsync(translation.AudioUrl, operationToken).ConfigureAwait(false);
+                            try
+                            {
+                                session = await EnsureSessionAsync(session, operationToken).ConfigureAwait(false);
+                                var subtitles = await DownloadTranslatedSubtitlesAsync(
+                                        sourceVideoUrl,
+                                        requestLanguage,
+                                        responseLanguage,
+                                        session,
+                                        operationToken)
+                                    .ConfigureAwait(false);
+                                return new TranslationResult(audio, subtitles);
+                            }
+                            catch
+                            {
+                                await audio.DisposeAsync().ConfigureAwait(false);
+                                throw;
+                            }
+
                         case 2:
                         case 3:
                         case 5:
@@ -195,13 +235,18 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         }
     }
 
-    private async Task<byte[]> SendProtocolRequestAsync(string path, byte[] body, VotSession session, CancellationToken cancellationToken)
+    private async Task<byte[]> SendProtocolRequestAsync(
+        string path,
+        byte[] body,
+        VotSession session,
+        string securityType,
+        CancellationToken cancellationToken)
     {
         using var request = CreateProtocolRequest(path, body);
         var token = $"{session.Uuid}:{path}:{ComponentVersion}";
-        request.Headers.TryAddWithoutValidation("Vtrans-Signature", Sign(body));
-        request.Headers.TryAddWithoutValidation("Sec-Vtrans-Sk", session.SecretKey);
-        request.Headers.TryAddWithoutValidation("Sec-Vtrans-Token", $"{Sign(Encoding.UTF8.GetBytes(token))}:{token}");
+        request.Headers.TryAddWithoutValidation($"{securityType}-Signature", Sign(body));
+        request.Headers.TryAddWithoutValidation($"Sec-{securityType}-Sk", session.SecretKey);
+        request.Headers.TryAddWithoutValidation($"Sec-{securityType}-Token", $"{Sign(Encoding.UTF8.GetBytes(token))}:{token}");
 
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(ApiRequestTimeout);
@@ -218,6 +263,118 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         {
             throw new TimeoutException("Yandex VOT translation request timed out.", exception);
         }
+    }
+
+    private async Task<Stream?> DownloadTranslatedSubtitlesAsync(
+            Uri sourceVideoUrl,
+            string requestLanguage,
+            string targetLanguage,
+            VotSession session,
+            CancellationToken cancellationToken)
+        {
+            Exception? lastException = null;
+            for (var attempt = 0; attempt < SubtitleRetryIntervals.Length; attempt++)
+            {
+                var delay = SubtitleRetryIntervals[attempt];
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+
+                try
+                {
+                    var requestBody = EncodeSubtitlesRequest(sourceVideoUrl.AbsoluteUri, requestLanguage);
+                    var responseBytes = await SendProtocolRequestAsync(
+                            SubtitlesPath,
+                            requestBody,
+                            session,
+                            "Vsubs",
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    var response = DecodeSubtitlesResponse(responseBytes);
+                    var subtitle = response.Subtitles.FirstOrDefault(entry =>
+                            LanguageMatches(entry.TranslatedLanguage, targetLanguage)
+                            && !string.IsNullOrWhiteSpace(entry.TranslatedUrl))
+                        ?? response.Subtitles.FirstOrDefault(entry =>
+                            LanguageMatches(entry.Language, targetLanguage)
+                            && !string.IsNullOrWhiteSpace(entry.Url));
+                    if (subtitle is not null)
+                    {
+                        var subtitleUrl = !string.IsNullOrWhiteSpace(subtitle.TranslatedUrl)
+                            ? subtitle.TranslatedUrl
+                            : subtitle.Url;
+                        return await DownloadAndFormatSubtitlesAsync(subtitleUrl!, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (!response.Waiting && attempt == SubtitleRetryIntervals.Length - 1)
+                    {
+                        return null;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception) when (exception is HttpRequestException or IOException or TimeoutException or InvalidDataException or JsonException)
+                {
+                    lastException = exception;
+                }
+            }
+
+            if (lastException is not null)
+            {
+                _logger.LogWarning(lastException, "Yandex subtitles were unavailable; continuing with translated audio only.");
+            }
+
+            return null;
+        }
+
+    private async Task<Stream?> DownloadAndFormatSubtitlesAsync(string subtitleUrl, CancellationToken cancellationToken)
+    {
+            if (!Uri.TryCreate(subtitleUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new InvalidDataException("Yandex returned an invalid or non-HTTPS subtitle URL.");
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutSource.CancelAfter(ApiRequestTimeout);
+            try
+            {
+                using var response = await _httpClientFactory.CreateClient(nameof(YandexVoiceOverClient))
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutSource.Token)
+                    .ConfigureAwait(false);
+                EnsureSuccess(response.StatusCode, "Yandex translated-subtitle download");
+                if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                {
+                    throw new InvalidDataException("Yandex redirected the translated-subtitle download to a non-HTTPS URL.");
+                }
+
+                if (response.Content.Headers.ContentLength is > MaximumSubtitleResponseBytes)
+                {
+                    throw new InvalidDataException("Yandex returned an oversized translated-subtitle response.");
+                }
+
+                using var input = await response.Content.ReadAsStreamAsync(timeoutSource.Token).ConfigureAwait(false);
+                using var contents = new MemoryStream();
+                var buffer = new byte[8192];
+                int bytesRead;
+                while ((bytesRead = await input.ReadAsync(buffer, timeoutSource.Token).ConfigureAwait(false)) > 0)
+                {
+                    if (contents.Length + bytesRead > MaximumSubtitleResponseBytes)
+                    {
+                        throw new InvalidDataException("Yandex returned an oversized translated-subtitle response.");
+                    }
+
+                    await contents.WriteAsync(buffer.AsMemory(0, bytesRead), timeoutSource.Token).ConfigureAwait(false);
+                }
+
+                return FormatSubtitlesAsSrt(contents.ToArray());
+            }
+            catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException("Yandex translated-subtitle download timed out.", exception);
+            }
     }
 
     private async Task<Stream> DownloadAudioAsync(string audioUrl, CancellationToken cancellationToken)
@@ -249,22 +406,29 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                     throw new InvalidDataException("The translated audio exceeds the 1 GiB download limit.");
                 }
 
-                using var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-
                 var buffer = new byte[81920];
                 long totalBytes = 0;
-                int bytesRead;
-
-                while ((bytesRead = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                var output = new FileStream(
+                    temporaryPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                await using (output.ConfigureAwait(false))
                 {
-                    totalBytes += bytesRead;
-                    if (totalBytes > MaximumAudioBytes)
+                    using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                    int bytesRead;
+                    while ((bytesRead = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                     {
-                        throw new InvalidDataException("The translated audio exceeds the 1 GiB download limit.");
-                    }
+                        totalBytes += bytesRead;
+                        if (totalBytes > MaximumAudioBytes)
+                        {
+                            throw new InvalidDataException("The translated audio exceeds the 1 GiB download limit.");
+                        }
 
-                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
+                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
+                    }
                 }
 
                 if (totalBytes < 1024)
@@ -344,6 +508,14 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         return writer.ToArray();
     }
 
+    private static byte[] EncodeSubtitlesRequest(string url, string requestLanguage)
+    {
+        using var writer = new ProtoWriter();
+        writer.WriteString(1, url);
+        writer.WriteString(2, requestLanguage);
+        return writer.ToArray();
+    }
+
     private static VotSessionResponse DecodeSessionResponse(byte[] response)
     {
         var reader = new ProtoReader(response);
@@ -403,6 +575,138 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         }
 
         return new VotTranslationResponse(status, audioUrl, remainingTimeSeconds, message);
+    }
+
+    private static VotSubtitlesResponse DecodeSubtitlesResponse(byte[] response)
+    {
+        var reader = new ProtoReader(response);
+        var waiting = false;
+        var subtitles = new List<YandexSubtitle>();
+        while (reader.TryReadField(out var field, out var wireType))
+        {
+            switch (field)
+            {
+                case 1 when wireType == 0:
+                    waiting = reader.ReadVarInt() != 0;
+                    break;
+                case 2 when wireType == 2:
+                    subtitles.Add(DecodeSubtitle(reader.ReadBytes()));
+                    break;
+                default:
+                    reader.Skip(wireType);
+                    break;
+            }
+        }
+
+        return new VotSubtitlesResponse(waiting, subtitles);
+    }
+
+    private static YandexSubtitle DecodeSubtitle(byte[] response)
+    {
+        var reader = new ProtoReader(response);
+        string? language = null;
+        string? url = null;
+        string? translatedLanguage = null;
+        string? translatedUrl = null;
+        while (reader.TryReadField(out var field, out var wireType))
+        {
+            switch (field)
+            {
+                case 1 when wireType == 2:
+                    language = reader.ReadString();
+                    break;
+                case 2 when wireType == 2:
+                    url = reader.ReadString();
+                    break;
+                case 4 when wireType == 2:
+                    translatedLanguage = reader.ReadString();
+                    break;
+                case 5 when wireType == 2:
+                    translatedUrl = reader.ReadString();
+                    break;
+                default:
+                    reader.Skip(wireType);
+                    break;
+            }
+        }
+
+        return new YandexSubtitle(language, url, translatedLanguage, translatedUrl);
+    }
+
+    private static Stream? FormatSubtitlesAsSrt(byte[] response)
+    {
+        using var document = JsonDocument.Parse(response);
+        if (!document.RootElement.TryGetProperty("subtitles", out var subtitleItems)
+            || subtitleItems.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidDataException("Yandex returned subtitles without a subtitle cue list.");
+        }
+
+        var result = new StringBuilder();
+        var cueNumber = 0;
+        foreach (var item in subtitleItems.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("startMs", out var startElement)
+                || !startElement.TryGetInt64(out var startMilliseconds)
+                || !item.TryGetProperty("durationMs", out var durationElement)
+                || !durationElement.TryGetInt64(out var durationMilliseconds)
+                || !item.TryGetProperty("text", out var textElement)
+                || textElement.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidDataException("Yandex returned a subtitle cue with invalid fields.");
+            }
+
+            if (startMilliseconds < 0 || durationMilliseconds <= 0
+                || startMilliseconds > (long)TimeSpan.FromHours(4).TotalMilliseconds - durationMilliseconds)
+            {
+                throw new InvalidDataException("Yandex returned subtitle timestamps outside the supported media duration.");
+            }
+
+            var text = textElement.GetString();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            cueNumber++;
+            var endMilliseconds = startMilliseconds + durationMilliseconds;
+            result.Append(cueNumber.ToString(CultureInfo.InvariantCulture))
+                .Append("\r\n")
+                .Append(FormatSrtTimestamp(startMilliseconds))
+                .Append(" --> ")
+                .Append(FormatSrtTimestamp(endMilliseconds))
+                .Append("\r\n")
+                .Append(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'))
+                .Append("\r\n\r\n");
+        }
+
+        return cueNumber == 0
+            ? null
+            : new MemoryStream(Encoding.UTF8.GetBytes(result.ToString()), writable: false);
+    }
+
+    private static string FormatSrtTimestamp(long milliseconds)
+    {
+        var value = TimeSpan.FromMilliseconds(milliseconds);
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0:00}:{1:00}:{2:00},{3:000}",
+            (long)value.TotalHours,
+            value.Minutes,
+            value.Seconds,
+            value.Milliseconds);
+    }
+
+    private static bool LanguageMatches(string? language, string expectedLanguage)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            return false;
+        }
+
+        var languageCode = language.Trim().Replace('_', '-').Split('-', 2)[0];
+        return string.Equals(languageCode, expectedLanguage, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<byte[]> ReadProtocolResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -528,6 +832,10 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
 
     private sealed record VotTranslationResponse(int Status, string? AudioUrl, int? RemainingTimeSeconds, string? Message);
 
+    private sealed record VotSubtitlesResponse(bool Waiting, IReadOnlyList<YandexSubtitle> Subtitles);
+
+    private sealed record YandexSubtitle(string? Language, string? Url, string? TranslatedLanguage, string? TranslatedUrl);
+
     private sealed class ProtoWriter : IDisposable
     {
         private readonly MemoryStream _stream = new();
@@ -640,6 +948,19 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
             }
 
             var value = Encoding.UTF8.GetString(data.AsSpan(_position, length));
+            _position += length;
+            return value;
+        }
+
+        public byte[] ReadBytes()
+        {
+            var length = checked((int)ReadVarInt());
+            if (length < 0 || length > data.Length - _position)
+            {
+                throw new InvalidDataException("Yandex returned a truncated protobuf byte sequence.");
+            }
+
+            var value = data.AsSpan(_position, length).ToArray();
             _position += length;
             return value;
         }
