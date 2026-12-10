@@ -68,7 +68,8 @@ public sealed class TranslationController : ControllerBase
                 itemId,
                 configuration.SourceLanguage,
                 configuration.TargetLanguage,
-                TranslationTrigger.UserRequested);
+                TranslationTrigger.UserRequested,
+                configuration.OriginalAudioVolumeDuringTranslationPercent);
             var job = await _translationCoordinator.EnqueueAsync(request, cancellationToken).ConfigureAwait(false);
             return AcceptedAtAction(nameof(GetJob), new { jobId = job.Id }, job);
         }

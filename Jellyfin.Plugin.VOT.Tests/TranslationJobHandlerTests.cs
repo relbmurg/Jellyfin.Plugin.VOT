@@ -1,15 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Application;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
 using Microsoft.Extensions.Logging.Abstractions;
-using TUnit.Assertions;
-using TUnit.Core;
 
 namespace Jellyfin.Plugin.VOT.Tests;
 
@@ -28,9 +21,11 @@ public sealed class TranslationJobHandlerTests
         var publisher = new FakeAudioTrackPublisher();
         var handler = CreateHandler(mediaSource, voiceOverClient, publisher);
 
-        await handler.ExecuteAsync(CreateJob("en-GB", "ru-RU"), CancellationToken.None);
+        await handler.ExecuteAsync(CreateJob("en-GB", "ru-RU", 35), CancellationToken.None);
 
         await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(2);
+        await Assert.That(mediaSource.MixedTrackIndex).IsEqualTo(2);
+        await Assert.That(mediaSource.OriginalVolumeDuringTranslationPercent).IsEqualTo(35);
         await Assert.That(voiceOverClient.SourceLanguage).IsEqualTo("en-GB");
         await Assert.That(voiceOverClient.TargetLanguage).IsEqualTo("ru-RU");
         await Assert.That(voiceOverClient.MediaDuration).IsEqualTo(TimeSpan.FromMinutes(2));
@@ -97,17 +92,21 @@ public sealed class TranslationJobHandlerTests
             NullLogger<TranslationJobHandler>.Instance);
     }
 
-    private static TranslationJob CreateJob(string sourceLanguage, string targetLanguage)
+    private static TranslationJob CreateJob(string sourceLanguage, string targetLanguage, int originalVolume = 20)
     {
         return new TranslationJob(
             Guid.NewGuid(),
-            new TranslationRequest(Guid.NewGuid(), sourceLanguage, targetLanguage, TranslationTrigger.UserRequested),
+            new TranslationRequest(Guid.NewGuid(), sourceLanguage, targetLanguage, TranslationTrigger.UserRequested, originalVolume),
             TranslationJobState.Processing);
     }
 
     private sealed class FakeMediaSource(IReadOnlyList<MediaAudioTrack> tracks) : ITranslationMediaSource
     {
         public int? OpenedTrackIndex { get; private set; }
+
+        public int? MixedTrackIndex { get; private set; }
+
+        public int? OriginalVolumeDuringTranslationPercent { get; private set; }
 
         public Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken)
         {
@@ -118,6 +117,18 @@ public sealed class TranslationJobHandlerTests
         {
             OpenedTrackIndex = trackIndex;
             return Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+        }
+
+        public Task<Stream> MixTranslatedAudioAsync(
+            Guid itemId,
+            int trackIndex,
+            Stream translatedAudio,
+            int originalVolumeDuringTranslationPercent,
+            CancellationToken cancellationToken)
+        {
+            MixedTrackIndex = trackIndex;
+            OriginalVolumeDuringTranslationPercent = originalVolumeDuringTranslationPercent;
+            return Task.FromResult<Stream>(new MemoryStream([4, 5, 6]));
         }
     }
 

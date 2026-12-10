@@ -58,16 +58,13 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
             ?? throw new InvalidOperationException("The library item's media file has no parent directory.");
         var sourceName = Path.GetFileNameWithoutExtension(sourcePath);
         var audioOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.mp3");
-        var subtitlesOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.srt");
+        var standardSubtitlesPath = Path.Combine(directory, $"{sourceName}.{languageCode}.srt");
+        var markedSubtitlesPath = Path.Combine(directory, $"{sourceName}.{languageCode}.vot.srt");
         if (string.Equals(sourcePath, audioOutputPath, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(sourcePath, subtitlesOutputPath, StringComparison.OrdinalIgnoreCase))
+            || string.Equals(sourcePath, standardSubtitlesPath, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(sourcePath, markedSubtitlesPath, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The translated sidecar paths must not be the original media path.");
-        }
-
-        if (File.Exists(audioOutputPath))
-        {
-            throw new IOException($"An external audio track for language '{languageCode}' already exists: '{audioOutputPath}'.");
         }
 
         if (translatedSubtitles is not null && !translatedSubtitles.CanRead)
@@ -75,13 +72,17 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
             throw new ArgumentException("The translated subtitle stream must be readable.", nameof(translatedSubtitles));
         }
 
-        if (translatedSubtitles is not null && File.Exists(subtitlesOutputPath))
-        {
-            throw new IOException($"External subtitles for language '{languageCode}' already exist: '{subtitlesOutputPath}'.");
-        }
-
+        var subtitlesOutputPath = File.Exists(markedSubtitlesPath) || File.Exists(standardSubtitlesPath)
+            ? markedSubtitlesPath
+            : standardSubtitlesPath;
         var temporaryAudioPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.audio.tmp");
         var temporarySubtitlesPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.subtitles.tmp");
+        var audioExisted = File.Exists(audioOutputPath);
+        var subtitlesExisted = File.Exists(subtitlesOutputPath);
+        var audioPublicationAttempted = false;
+        var subtitlesPublicationAttempted = false;
+        var backupAudioPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.audio.bak");
+        var backupSubtitlesPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.subtitles.bak");
         try
         {
             await CopyToTemporaryFileAsync(translatedAudio, temporaryAudioPath, "translated audio", cancellationToken)
@@ -93,42 +94,74 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(temporaryAudioPath, audioOutputPath);
+            if (audioExisted)
+            {
+                File.Copy(audioOutputPath, backupAudioPath);
+            }
+
+            if (translatedSubtitles is not null && subtitlesExisted)
+            {
+                File.Copy(subtitlesOutputPath, backupSubtitlesPath);
+            }
+
+            audioPublicationAttempted = true;
+            File.Move(temporaryAudioPath, audioOutputPath, overwrite: true);
             if (translatedSubtitles is not null)
             {
-                try
+                subtitlesPublicationAttempted = true;
+                File.Move(temporarySubtitlesPath, subtitlesOutputPath, overwrite: true);
+            }
+        }
+        catch (Exception publicationException) when (audioPublicationAttempted || subtitlesPublicationAttempted)
+        {
+            try
+            {
+                if (subtitlesPublicationAttempted)
                 {
-                    File.Move(temporarySubtitlesPath, subtitlesOutputPath);
+                    RestorePublishedFile(subtitlesOutputPath, backupSubtitlesPath, subtitlesExisted);
                 }
-                catch (Exception publicationException)
-                {
-                    try
-                    {
-                        File.Delete(audioOutputPath);
-                    }
-                    catch (Exception rollbackException)
-                    {
-                        throw new AggregateException(
-                            "Subtitle publication failed and the translated audio sidecar could not be rolled back.",
-                            publicationException,
-                            rollbackException);
-                    }
 
-                    throw;
+                if (audioPublicationAttempted)
+                {
+                    RestorePublishedFile(audioOutputPath, backupAudioPath, audioExisted);
                 }
             }
+            catch (Exception rollbackException)
+            {
+                throw new AggregateException(
+                    "Sidecar publication failed and the previous sidecar files could not be restored.",
+                    publicationException,
+                    rollbackException);
+            }
+
+            throw;
         }
         finally
         {
-            if (File.Exists(temporaryAudioPath))
-            {
-                File.Delete(temporaryAudioPath);
-            }
+            DeleteTemporaryFile(temporaryAudioPath);
+            DeleteTemporaryFile(temporarySubtitlesPath);
+            DeleteTemporaryFile(backupAudioPath);
+            DeleteTemporaryFile(backupSubtitlesPath);
+        }
+    }
 
-            if (File.Exists(temporarySubtitlesPath))
-            {
-                File.Delete(temporarySubtitlesPath);
-            }
+    private static void RestorePublishedFile(string outputPath, string backupPath, bool existed)
+    {
+        if (existed)
+        {
+            File.Copy(backupPath, outputPath, overwrite: true);
+        }
+        else if (File.Exists(outputPath))
+        {
+            File.Delete(outputPath);
+        }
+    }
+
+    private static void DeleteTemporaryFile(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
         }
     }
 

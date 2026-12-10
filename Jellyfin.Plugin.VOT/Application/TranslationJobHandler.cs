@@ -111,10 +111,19 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
                 cancellationToken)
             .ConfigureAwait(false);
 
+        var originalVolume = Math.Clamp(job.Request.OriginalAudioVolumeDuringTranslationPercent, 0, 100);
+        using var mixedAudio = await _mediaSource.MixTranslatedAudioAsync(
+                job.ItemId,
+                selectedTrack.Index,
+                translatedMedia.Audio,
+                originalVolume,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         await _translationPublisher.PublishAsync(
                 job.ItemId,
                 targetLanguage,
-                translatedMedia.Audio,
+                mixedAudio,
                 translatedMedia.Subtitles,
                 cancellationToken)
             .ConfigureAwait(false);

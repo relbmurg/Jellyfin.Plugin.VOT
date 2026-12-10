@@ -29,4 +29,20 @@ public interface ITranslationMediaSource
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The lightweight video stream.</returns>
     Task<Stream> OpenLightweightVideoCopyAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Mixes the translated audio with the selected original-audio track.
+    /// </summary>
+    /// <param name="itemId">The identifier of the media library item.</param>
+    /// <param name="trackIndex">The stream index of the original-audio track.</param>
+    /// <param name="translatedAudio">The translated-audio stream.</param>
+    /// <param name="originalVolumeDuringTranslationPercent">The original-audio volume percentage while translated speech is active.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A readable MP3 stream containing the mixed audio.</returns>
+    Task<Stream> MixTranslatedAudioAsync(
+        Guid itemId,
+        int trackIndex,
+        Stream translatedAudio,
+        int originalVolumeDuringTranslationPercent,
+        CancellationToken cancellationToken);
 }

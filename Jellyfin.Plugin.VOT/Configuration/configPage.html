@@ -19,6 +19,11 @@
                         <input id="TargetLanguage" name="TargetLanguage" type="text" is="emby-input" required maxlength="35" />
                         <div class="fieldDescription">Код языка перевода, например ru. Если дорожка на этом языке уже есть, перевод пропускается.</div>
                     </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="OriginalAudioVolumeDuringTranslationPercent">Громкость оригинала во время перевода (%)</label>
+                        <input id="OriginalAudioVolumeDuringTranslationPercent" name="OriginalAudioVolumeDuringTranslationPercent" type="number" is="emby-input" required min="0" max="100" step="1" />
+                        <div class="fieldDescription">Громкость оригинальной дорожки в процентах только во время звучания перевода. Вне его громкость остаётся 100%.</div>
+                    </div>
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
                             <span>Сохранить</span>
@@ -190,6 +195,10 @@
                     ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
                         document.querySelector('#SourceLanguage').value = config.SourceLanguage || 'en';
                         document.querySelector('#TargetLanguage').value = config.TargetLanguage || 'ru';
+                        document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value =
+                            Number.isFinite(config.OriginalAudioVolumeDuringTranslationPercent)
+                                ? Math.max(0, Math.min(100, config.OriginalAudioVolumeDuringTranslationPercent))
+                                : 20;
                         Dashboard.hideLoadingMsg();
                         loadGoogleStatus();
                         loadCurrentJobs();
@@ -245,6 +254,9 @@
                 ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
                     config.SourceLanguage = document.querySelector('#SourceLanguage').value.trim();
                     config.TargetLanguage = document.querySelector('#TargetLanguage').value.trim();
+                    var originalVolume = Number.parseInt(document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value, 10);
+                    config.OriginalAudioVolumeDuringTranslationPercent =
+                        Number.isFinite(originalVolume) ? Math.max(0, Math.min(100, originalVolume)) : 20;
                     ApiClient.updatePluginConfiguration(VotConfig.pluginUniqueId, config).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
                     });

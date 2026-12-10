@@ -47,6 +47,13 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
             throw new ArgumentException("A target language is required.", nameof(request));
         }
 
+        if (request.OriginalAudioVolumeDuringTranslationPercent is < 0 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(request),
+                "The original-audio volume percentage must be between 0 and 100.");
+        }
+
         if (!Enum.IsDefined(request.Trigger))
         {
             throw new ArgumentOutOfRangeException(nameof(request), "The translation trigger is not supported.");

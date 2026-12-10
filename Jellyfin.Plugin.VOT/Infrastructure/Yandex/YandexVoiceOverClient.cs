@@ -648,20 +648,24 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         {
             if (item.ValueKind != JsonValueKind.Object
                 || !item.TryGetProperty("startMs", out var startElement)
-                || !startElement.TryGetInt64(out var startMilliseconds)
+                || !startElement.TryGetDecimal(out var startMillisecondsValue)
                 || !item.TryGetProperty("durationMs", out var durationElement)
-                || !durationElement.TryGetInt64(out var durationMilliseconds)
+                || !durationElement.TryGetDecimal(out var durationMillisecondsValue)
                 || !item.TryGetProperty("text", out var textElement)
                 || textElement.ValueKind != JsonValueKind.String)
             {
                 throw new InvalidDataException("Yandex returned a subtitle cue with invalid fields.");
             }
 
-            if (startMilliseconds < 0 || durationMilliseconds <= 0
-                || startMilliseconds > (long)TimeSpan.FromHours(4).TotalMilliseconds - durationMilliseconds)
+            var maximumDurationMilliseconds = (decimal)TimeSpan.FromHours(4).TotalMilliseconds;
+            if (startMillisecondsValue < 0 || durationMillisecondsValue <= 0
+                || startMillisecondsValue > maximumDurationMilliseconds - durationMillisecondsValue)
             {
                 throw new InvalidDataException("Yandex returned subtitle timestamps outside the supported media duration.");
             }
+
+            var startMilliseconds = decimal.ToInt64(decimal.Round(startMillisecondsValue, 0, MidpointRounding.AwayFromZero));
+            var endMilliseconds = decimal.ToInt64(decimal.Round(startMillisecondsValue + durationMillisecondsValue, 0, MidpointRounding.AwayFromZero));
 
             var text = textElement.GetString();
             if (string.IsNullOrWhiteSpace(text))
@@ -670,7 +674,6 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
             }
 
             cueNumber++;
-            var endMilliseconds = startMilliseconds + durationMilliseconds;
             result.Append(cueNumber.ToString(CultureInfo.InvariantCulture))
                 .Append("\r\n")
                 .Append(FormatSrtTimestamp(startMilliseconds))

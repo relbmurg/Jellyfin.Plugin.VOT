@@ -14,6 +14,7 @@ public class PluginConfiguration : BasePluginConfiguration
     {
         SourceLanguage = "en";
         TargetLanguage = "ru";
+        OriginalAudioVolumeDuringTranslationPercent = 20;
     }
 
     /// <summary>
@@ -25,4 +26,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the target language used for translation requests.
     /// </summary>
     public string TargetLanguage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the original-audio volume, as a percentage, while translated speech is active.
+    /// </summary>
+    public int OriginalAudioVolumeDuringTranslationPercent { get; set; }
 }

@@ -9,4 +9,10 @@ namespace Jellyfin.Plugin.VOT.Domain.Jobs;
 /// <param name="SourceLanguage">The language spoken in the source media.</param>
 /// <param name="TargetLanguage">The language to translate the media into.</param>
 /// <param name="Trigger">What initiated the translation request.</param>
-public sealed record TranslationRequest(Guid ItemId, string SourceLanguage, string TargetLanguage, TranslationTrigger Trigger);
+/// <param name="OriginalAudioVolumeDuringTranslationPercent">The original-audio volume percentage while translated speech is active.</param>
+public sealed record TranslationRequest(
+    Guid ItemId,
+    string SourceLanguage,
+    string TargetLanguage,
+    TranslationTrigger Trigger,
+    int OriginalAudioVolumeDuringTranslationPercent = 20);

@@ -170,7 +170,12 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
         }
 
         await _translationCoordinator.EnqueueAsync(
-            new TranslationRequest(itemId, sourceLanguage, targetLanguage, TranslationTrigger.LibraryAdded),
+            new TranslationRequest(
+                itemId,
+                sourceLanguage,
+                targetLanguage,
+                TranslationTrigger.LibraryAdded,
+                configuration.OriginalAudioVolumeDuringTranslationPercent),
             cancellationToken).ConfigureAwait(false);
     }
 }

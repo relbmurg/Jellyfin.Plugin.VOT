@@ -71,6 +71,26 @@ public sealed class YandexVoiceOverClientTests
     }
 
     [Test]
+    public async Task TranslateAsync_FormatsFractionalSubtitleTimestampsAsSrt()
+    {
+        using var httpClient = new HttpClient(new YandexResponseHandler(includeSubtitleCue: true, fractionalSubtitleCue: true));
+        var httpClientFactory = Substitute.For<IHttpClientFactory>();
+        httpClientFactory.CreateClient(Arg.Any<string>()).Returns(httpClient);
+        var client = new YandexVoiceOverClient(httpClientFactory, NullLogger<YandexVoiceOverClient>.Instance);
+
+        using var result = await client.TranslateAsync(
+            new Uri("https://example.invalid/video.mp4"),
+            TimeSpan.FromMinutes(2),
+            "en",
+            "ru",
+            CancellationToken.None);
+
+        await Assert.That(result.Subtitles).IsNotNull();
+        using var subtitles = new StreamReader(result.Subtitles!);
+        await Assert.That(await subtitles.ReadToEndAsync()).IsEqualTo("1\r\n00:00:32,820 --> 00:00:34,560\r\nЯ тут подумала.\r\n\r\n");
+    }
+
+    [Test]
     public async Task TranslateAsync_ReturnsAudioWhenSubtitlesHaveNoCues()
     {
         using var httpClient = new HttpClient(new YandexResponseHandler(includeSubtitleCue: false));
@@ -89,7 +109,7 @@ public sealed class YandexVoiceOverClientTests
         await Assert.That(result.Subtitles).IsNull();
     }
 
-    private sealed class YandexResponseHandler(bool includeSubtitleCue) : HttpMessageHandler
+    private sealed class YandexResponseHandler(bool includeSubtitleCue, bool fractionalSubtitleCue = false) : HttpMessageHandler
     {
         private static readonly byte[] Audio = CreateAudio();
 
@@ -103,7 +123,9 @@ public sealed class YandexVoiceOverClientTests
                 "/video-subtitles/get-subtitles" => CreateContent(EncodeSubtitleResponse()),
                 "/audio.mp3" => new ByteArrayContent(Audio),
                 "/subtitles.json" => new ByteArrayContent(Encoding.UTF8.GetBytes(includeSubtitleCue
-                    ? """{"subtitles":[{"startMs":1000,"durationMs":1500,"text":"Hello"}]}"""
+                    ? fractionalSubtitleCue
+                        ? """{"subtitles":[{"text":"Я тут подумала.","startMs":32820.0,"durationMs":1740.0,"speakerId":"1"}]}"""
+                        : """{"subtitles":[{"startMs":1000,"durationMs":1500,"text":"Hello"}]}"""
                     : """{"subtitles":[]}""")),
                 _ => new ByteArrayContent([])
             };
