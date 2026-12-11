@@ -66,16 +66,19 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
         }
 
         var audioTracks = await _mediaSource.GetAudioTracksAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
-        foreach (var track in audioTracks)
+        if (job.Request.Trigger == TranslationTrigger.LibraryAdded)
         {
-            if (TranslationLanguageMatcher.Matches(track.Language, targetLanguage))
+            foreach (var track in audioTracks)
             {
-                _logger.LogInformation(
-                    "Skipping translation job {JobId} for item {ItemId}: an audio track in {Language} already exists.",
-                    job.Id,
-                    job.ItemId,
-                    targetLanguage);
-                return;
+                if (TranslationLanguageMatcher.Matches(track.Language, targetLanguage))
+                {
+                    _logger.LogInformation(
+                        "Skipping automatic translation job {JobId} for item {ItemId}: an audio track in {Language} already exists.",
+                        job.Id,
+                        job.ItemId,
+                        targetLanguage);
+                    return;
+                }
             }
         }
 

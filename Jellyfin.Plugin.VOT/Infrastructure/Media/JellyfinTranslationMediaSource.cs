@@ -274,10 +274,10 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
             throw;
         }
 
-        _ = await standardErrorTask.ConfigureAwait(false);
+        var standardError = await standardErrorTask.ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"Jellyfin's FFmpeg process failed to create the lightweight video copy (exit code {process.ExitCode}).");
+            throw new InvalidOperationException($"Jellyfin's FFmpeg process failed to create the lightweight video copy (exit code {process.ExitCode}): {standardError}");
         }
     }
 
@@ -354,7 +354,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         var standardError = await standardErrorTask.ConfigureAwait(false);
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"Jellyfin's FFmpeg process failed to analyze the translated audio (exit code {process.ExitCode}).");
+            throw new InvalidOperationException($"Jellyfin's FFmpeg process failed to analyze the translated audio (exit code {process.ExitCode}): {standardError}");
         }
 
         var silenceRanges = ParseSilenceRanges(standardError);

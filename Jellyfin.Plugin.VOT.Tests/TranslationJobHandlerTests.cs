@@ -53,16 +53,34 @@ public sealed class TranslationJobHandlerTests
     }
 
     [Test]
-    public async Task ExecuteAsync_SkipsWhenTargetLanguageTrackAlreadyExists()
+    public async Task ExecuteAsync_SkipsAutomaticTranslationWhenTargetLanguageTrackAlreadyExists()
     {
         var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "ru-RU", true)]);
         var publisher = new FakeAudioTrackPublisher();
         var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
 
-        await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None);
+        await handler.ExecuteAsync(CreateJob("en", "ru", trigger: TranslationTrigger.LibraryAdded), CancellationToken.None);
 
         await Assert.That(mediaSource.OpenedTrackIndex).IsNull();
         await Assert.That(publisher.PublishCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ExecuteAsync_ReprocessesManualTranslationWhenTargetLanguageTrackAlreadyExists()
+    {
+        var mediaSource = new FakeMediaSource(
+        [
+            new MediaAudioTrack(0, "en", true, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(1, "ru", false, TimeSpan.FromMinutes(2))
+        ]);
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
+
+        await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(0);
+        await Assert.That(mediaSource.MixedTrackIndex).IsEqualTo(0);
+        await Assert.That(publisher.PublishCount).IsEqualTo(1);
     }
 
     [Test]
@@ -92,11 +110,15 @@ public sealed class TranslationJobHandlerTests
             NullLogger<TranslationJobHandler>.Instance);
     }
 
-    private static TranslationJob CreateJob(string sourceLanguage, string targetLanguage, int originalVolume = 20)
+    private static TranslationJob CreateJob(
+        string sourceLanguage,
+        string targetLanguage,
+        int originalVolume = 20,
+        TranslationTrigger trigger = TranslationTrigger.UserRequested)
     {
         return new TranslationJob(
             Guid.NewGuid(),
-            new TranslationRequest(Guid.NewGuid(), sourceLanguage, targetLanguage, TranslationTrigger.UserRequested, originalVolume),
+            new TranslationRequest(Guid.NewGuid(), sourceLanguage, targetLanguage, trigger, originalVolume),
             TranslationJobState.Processing);
     }
 

@@ -11,7 +11,7 @@ Jellyfin plugin for generating Russian voice-over audio and optional subtitles f
 - Preserve an existing standard subtitle sidecar. When one exists, publish translated subtitles as `<name>.<language>.vot.srt`, replacing that marked sidecar on subsequent runs. Subtitles are optional; save audio if Yandex returns no subtitles.
 - Mix the translated voice with the selected original-language track. Keep the original at 100% outside translated speech, duck it to the configured percentage during speech, begin ducking 0.5 seconds before speech, and fade volume changes smoothly. Merge speech intervals separated by less than 1 second.
 - Support automatic translation after media is added and manual requests through the Jellyfin API.
-- Skip translation if an audio track in the target language already exists.
+- Skip automatic translation if an audio track in the target language already exists. An explicit manual request may rerun translation and replace the plugin's translated-audio sidecar.
 - Select the source track from the configured source language: prefer the track Jellyfin marks as default; otherwise use the first track in that language.
 - Default language pair: `en` to `ru`.
 - Create a lightweight MP4 for translation: black video at 256×144 and 1 FPS, with the selected original audio track encoded as stereo AAC at 96 kbit/s.
@@ -67,7 +67,7 @@ Implemented groundwork includes:
 - Administrator-only endpoints to enqueue translation jobs, list current and failed jobs, inspect an individual job, retry failed jobs, and cancel a job.
 - Translation API responses preserve DTO property names in PascalCase; the configuration page reads those fields directly.
 - Registered translation coordinator, queue processor, and handler, with a scheduled task that processes queued jobs.
-- Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically.
+- Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically. Manual translation requests may rerun when a target-language track exists, allowing replacement of the plugin's translated sidecar.
 - Dependency registration for the job store, media adapter, library event subscriber, temporary Drive service, Yandex VOT client, and Google OAuth services.
 - TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, temporary Drive cleanup, Yandex input and response handling (including fractional subtitle timestamps), and audio/subtitle sidecar publication and replacement.
 
