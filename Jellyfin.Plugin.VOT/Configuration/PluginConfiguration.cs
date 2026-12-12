@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.VOT.Configuration;
@@ -12,8 +13,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public PluginConfiguration()
     {
-        SourceLanguage = "en";
-        TargetLanguage = "ru";
+        SourceLanguage = TranslationLanguages.Automatic;
         OriginalAudioVolumeDuringTranslationPercent = 20;
     }
 
@@ -23,9 +23,9 @@ public class PluginConfiguration : BasePluginConfiguration
     public string SourceLanguage { get; set; }
 
     /// <summary>
-    /// Gets or sets the target language used for translation requests.
+    /// Gets the fixed Russian target language used for translation requests.
     /// </summary>
-    public string TargetLanguage { get; set; }
+    public string TargetLanguage => TranslationLanguages.Russian;
 
     /// <summary>
     /// Gets or sets the original-audio volume, as a percentage, while translated speech is active.

@@ -5,19 +5,29 @@
     <title>Настройки VOT</title>
 </head>
 <body>
-    <div id="VotConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+    <div id="VotConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
         <div data-role="content">
             <div class="content-primary">
                 <form id="VotConfigForm">
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="SourceLanguage">Язык оригинала</label>
-                        <input id="SourceLanguage" name="SourceLanguage" type="text" is="emby-input" required maxlength="35" />
-                        <div class="fieldDescription">Код языка, например en. Для этого языка будет выбрана дорожка по умолчанию или первая доступная.</div>
+                        <select id="SourceLanguage" name="SourceLanguage" is="emby-select" class="emby-select" required>
+                            <option value="en">Английский</option>
+                            <option value="es">Испанский</option>
+                            <option value="it">Итальянский</option>
+                            <option value="zh">Китайский</option>
+                            <option value="ko">Корейский</option>
+                            <option value="de">Немецкий</option>
+                            <option value="fr">Французский</option>
+                            <option value="ja">Японский</option>
+                            <option value="auto">Автоматически</option>
+                        </select>
+                        <div class="fieldDescription">Для выбранного языка используется дорожка по умолчанию или первая доступная. В автоматическом режиме выбирается поддерживаемая дорожка по умолчанию, иначе первая дорожка на поддерживаемом языке.</div>
                     </div>
                     <div class="inputContainer">
-                        <label class="inputLabel inputLabelUnfocused" for="TargetLanguage">Язык перевода</label>
-                        <input id="TargetLanguage" name="TargetLanguage" type="text" is="emby-input" required maxlength="35" />
-                        <div class="fieldDescription">Код языка перевода, например ru. Если дорожка на этом языке уже есть, перевод пропускается.</div>
+                        <label class="inputLabel inputLabelUnfocused">Язык перевода</label>
+                        <div>Русский</div>
+                        <div class="fieldDescription">Если дорожка на русском языке уже есть, автоматический перевод пропускается.</div>
                     </div>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="OriginalAudioVolumeDuringTranslationPercent">Громкость оригинала во время перевода (%)</label>
@@ -236,8 +246,12 @@
                 .addEventListener('pageshow', function() {
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
-                        document.querySelector('#SourceLanguage').value = config.SourceLanguage || 'en';
-                        document.querySelector('#TargetLanguage').value = config.TargetLanguage || 'ru';
+                        var sourceLanguageSelect = document.querySelector('#SourceLanguage');
+                        var configuredSourceLanguage = String(config.SourceLanguage || 'auto').trim().split(/[-_]/)[0].toLowerCase();
+                        sourceLanguageSelect.value = configuredSourceLanguage;
+                        if (sourceLanguageSelect.value !== configuredSourceLanguage) {
+                            sourceLanguageSelect.value = 'auto';
+                        }
                         document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value =
                             Number.isFinite(config.OriginalAudioVolumeDuringTranslationPercent)
                                 ? Math.max(0, Math.min(100, config.OriginalAudioVolumeDuringTranslationPercent))
@@ -295,8 +309,7 @@
                 .addEventListener('submit', function(e) {
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
-                    config.SourceLanguage = document.querySelector('#SourceLanguage').value.trim();
-                    config.TargetLanguage = document.querySelector('#TargetLanguage').value.trim();
+                    config.SourceLanguage = document.querySelector('#SourceLanguage').value;
                     var originalVolume = Number.parseInt(document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value, 10);
                     config.OriginalAudioVolumeDuringTranslationPercent =
                         Number.isFinite(originalVolume) ? Math.max(0, Math.min(100, originalVolume)) : 20;

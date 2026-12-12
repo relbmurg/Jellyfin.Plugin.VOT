@@ -126,15 +126,9 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
             ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
         var sourceLanguage = configuration.SourceLanguage;
         var targetLanguage = configuration.TargetLanguage;
-        if (string.IsNullOrWhiteSpace(sourceLanguage) || string.IsNullOrWhiteSpace(targetLanguage))
+        if (!TranslationSourceLanguageSelector.IsSupportedSelection(sourceLanguage))
         {
-            throw new InvalidOperationException("The configured source and target languages must not be empty.");
-        }
-
-        if (TranslationLanguageMatcher.LanguagesMatch(sourceLanguage, targetLanguage))
-        {
-            _logger.LogWarning("Skipping automatic translation for item {ItemId}: source and target languages are identical.", itemId);
-            return;
+            throw new InvalidOperationException($"The configured source language '{sourceLanguage}' is not supported.");
         }
 
         var tracks = await _mediaSource.GetAudioTracksAsync(itemId, cancellationToken).ConfigureAwait(false);
@@ -150,20 +144,10 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
             }
         }
 
-        var hasSourceTrack = false;
-        foreach (var track in tracks)
-        {
-            if (TranslationLanguageMatcher.Matches(track.Language, sourceLanguage))
-            {
-                hasSourceTrack = true;
-                break;
-            }
-        }
-
-        if (!hasSourceTrack)
+        if (TranslationSourceLanguageSelector.SelectTrack(tracks, sourceLanguage) is null)
         {
             _logger.LogInformation(
-                "Skipping automatic translation for item {ItemId}: no audio track in source language {Language} exists.",
+                "Skipping automatic translation for item {ItemId}: no supported audio track for source language {Language} exists.",
                 itemId,
                 sourceLanguage);
             return;

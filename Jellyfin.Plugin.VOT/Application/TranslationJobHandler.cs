@@ -48,11 +48,11 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(job.Request);
 
-        var sourceLanguage = job.Request.SourceLanguage;
+        var requestedSourceLanguage = job.Request.SourceLanguage;
         var targetLanguage = job.Request.TargetLanguage;
-        if (string.IsNullOrWhiteSpace(sourceLanguage))
+        if (!TranslationSourceLanguageSelector.IsSupportedSelection(requestedSourceLanguage))
         {
-            throw new InvalidOperationException("The translation request does not specify a source language.");
+            throw new InvalidOperationException($"The source language '{requestedSourceLanguage}' is not supported.");
         }
 
         if (string.IsNullOrWhiteSpace(targetLanguage))
@@ -60,18 +60,6 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             throw new InvalidOperationException("The translation request does not specify a target language.");
         }
 
-        if (TranslationLanguageMatcher.LanguagesMatch(sourceLanguage, targetLanguage))
-        {
-            throw new InvalidOperationException("The source and target languages must be different.");
-        }
-
-        _logger.LogInformation(
-            "Starting translation job {JobId} for item {ItemId}: {SourceLanguage} -> {TargetLanguage}, trigger {Trigger}.",
-            job.Id,
-            job.ItemId,
-            sourceLanguage,
-            targetLanguage,
-            job.Request.Trigger);
         var audioTracks = await _mediaSource.GetAudioTracksAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
         if (job.Request.Trigger == TranslationTrigger.LibraryAdded)
         {
@@ -89,29 +77,25 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             }
         }
 
-        MediaAudioTrack? selectedTrack = null;
-        MediaAudioTrack? firstSourceTrack = null;
-        foreach (var track in audioTracks)
-        {
-            if (!TranslationLanguageMatcher.Matches(track.Language, sourceLanguage))
-            {
-                continue;
-            }
-
-            firstSourceTrack ??= track;
-            if (track.IsDefault)
-            {
-                selectedTrack = track;
-                break;
-            }
-        }
-
-        selectedTrack ??= firstSourceTrack;
+        var selectedTrack = TranslationSourceLanguageSelector.SelectTrack(audioTracks, requestedSourceLanguage);
         if (selectedTrack is null)
         {
-            throw new InvalidOperationException($"No audio track in source language '{sourceLanguage}' was found for item {job.ItemId}.");
+            throw new InvalidOperationException($"No supported source audio track was found for item {job.ItemId}.");
         }
 
+        var sourceLanguage = TranslationSourceLanguageSelector.GetYandexLanguage(selectedTrack, requestedSourceLanguage);
+        if (TranslationLanguageMatcher.LanguagesMatch(sourceLanguage, targetLanguage))
+        {
+            throw new InvalidOperationException("The source and target languages must be different.");
+        }
+
+        _logger.LogInformation(
+            "Starting translation job {JobId} for item {ItemId}: {SourceLanguage} -> {TargetLanguage}, trigger {Trigger}.",
+            job.Id,
+            job.ItemId,
+            sourceLanguage,
+            targetLanguage,
+            job.Request.Trigger);
         var mediaDuration = selectedTrack.MediaDuration
             ?? throw new InvalidOperationException($"The media item for audio track {selectedTrack.Index} does not have a known positive duration.");
         _logger.LogInformation(

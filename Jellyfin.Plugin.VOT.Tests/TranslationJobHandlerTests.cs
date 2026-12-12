@@ -53,6 +53,42 @@ public sealed class TranslationJobHandlerTests
     }
 
     [Test]
+    public async Task ExecuteAsync_AutomaticSourceUsesSupportedDefaultTrack()
+    {
+        var mediaSource = new FakeMediaSource(
+        [
+            new MediaAudioTrack(0, "en", false, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(1, "es", true, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(2, "ru", true, TimeSpan.FromMinutes(2))
+        ]);
+        var voiceOverClient = new FakeVoiceOverClient();
+        var handler = CreateHandler(mediaSource, voiceOverClient, new FakeAudioTrackPublisher());
+
+        await handler.ExecuteAsync(CreateJob("auto", "ru"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(1);
+        await Assert.That(voiceOverClient.SourceLanguage).IsEqualTo("es");
+    }
+
+    [Test]
+    public async Task ExecuteAsync_AutomaticSourceFallsBackToFirstSupportedWhenDefaultIsUnsupported()
+    {
+        var mediaSource = new FakeMediaSource(
+        [
+            new MediaAudioTrack(0, "ru", true, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(1, "zh-CN", false, TimeSpan.FromMinutes(2)),
+            new MediaAudioTrack(2, "en", false, TimeSpan.FromMinutes(2))
+        ]);
+        var voiceOverClient = new FakeVoiceOverClient();
+        var handler = CreateHandler(mediaSource, voiceOverClient, new FakeAudioTrackPublisher());
+
+        await handler.ExecuteAsync(CreateJob("auto", "ru"), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsEqualTo(1);
+        await Assert.That(voiceOverClient.SourceLanguage).IsEqualTo("zh-CN");
+    }
+
+    [Test]
     public async Task ExecuteAsync_SkipsAutomaticTranslationWhenTargetLanguageTrackAlreadyExists()
     {
         var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "ru-RU", true)]);
