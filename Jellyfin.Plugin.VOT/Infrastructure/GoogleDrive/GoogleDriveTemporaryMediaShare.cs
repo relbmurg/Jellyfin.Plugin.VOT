@@ -12,6 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Media;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.GoogleDrive;
 
@@ -27,16 +29,22 @@ public sealed class GoogleDriveTemporaryMediaShare : ITemporaryMediaShare
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly GoogleDriveOAuthService _oauthService;
+    private readonly ILogger<GoogleDriveTemporaryMediaShare> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GoogleDriveTemporaryMediaShare"/> class.
     /// </summary>
     /// <param name="httpClientFactory">Creates Drive API clients.</param>
     /// <param name="oauthService">Provides a valid encrypted OAuth token.</param>
-    public GoogleDriveTemporaryMediaShare(IHttpClientFactory httpClientFactory, GoogleDriveOAuthService oauthService)
+    /// <param name="logger">Logs temporary upload, sharing, and cleanup progress.</param>
+    public GoogleDriveTemporaryMediaShare(
+        IHttpClientFactory httpClientFactory,
+        GoogleDriveOAuthService oauthService,
+        ILogger<GoogleDriveTemporaryMediaShare>? logger = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _oauthService = oauthService ?? throw new ArgumentNullException(nameof(oauthService));
+        _logger = logger ?? NullLogger<GoogleDriveTemporaryMediaShare>.Instance;
     }
 
     /// <summary>
@@ -64,23 +72,30 @@ public sealed class GoogleDriveTemporaryMediaShare : ITemporaryMediaShare
         Exception? operationException = null;
         try
         {
+            _logger.LogInformation("Starting temporary Google Drive upload and share.");
             var accessToken = await _oauthService.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             fileId = await CreateMediaFileAsync(accessToken).ConfigureAwait(false);
+            _logger.LogInformation("Temporary Google Drive file created.");
             cancellationToken.ThrowIfCancellationRequested();
             await UploadMediaContentAsync(media, fileId, accessToken, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Temporary media upload completed.");
             permissionId = await CreatePublicReadPermissionAsync(fileId, accessToken, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Temporary public read permission created.");
             cancellationToken.ThrowIfCancellationRequested();
 
             var downloadUrl = new Uri(DownloadUrlBase + Uri.EscapeDataString(fileId), UriKind.Absolute);
+            _logger.LogInformation("Processing media through temporary public share.");
             result = await processSharedMediaAsync(downloadUrl, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The media processor returned no translated result.");
+            _logger.LogInformation("Temporary shared-media processing completed.");
         }
         catch (Exception exception)
         {
             operationException = exception;
         }
 
+        _logger.LogInformation("Starting temporary Google Drive cleanup.");
         var cleanupExceptions = await CleanupAsync(fileId, permissionId).ConfigureAwait(false);
         if (cleanupExceptions.Count > 0 && result is not null)
         {
@@ -103,6 +118,11 @@ public sealed class GoogleDriveTemporaryMediaShare : ITemporaryMediaShare
             }
 
             ExceptionDispatchInfo.Capture(operationException).Throw();
+        }
+
+        if (cleanupExceptions.Count == 0)
+        {
+            _logger.LogInformation("Temporary Google Drive public permission revoked and cloud file deleted.");
         }
 
         if (cleanupExceptions.Count > 0)

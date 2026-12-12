@@ -72,4 +72,12 @@ public interface ITranslationJobStore
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns><see langword="true"/> if the job was updated; otherwise, <see langword="false"/>.</returns>
     Task<bool> TryUpdateAsync(TranslationJob job, TranslationJobState expectedState, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes a failed or cancelled translation job atomically.
+    /// </summary>
+    /// <param name="jobId">The identifier of the job to remove.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><see langword="true"/> if the job was removed; otherwise, <see langword="false"/>.</returns>
+    Task<bool> TryRemoveAsync(Guid jobId, CancellationToken cancellationToken);
 }

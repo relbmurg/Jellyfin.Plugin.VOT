@@ -44,6 +44,8 @@ public sealed class TranslationQueueProcessor : ITranslationQueueProcessor
             return null;
         }
 
+        _logger.LogInformation("Translation job {JobId} claimed for item {ItemId}; processing started.", job.Id, job.ItemId);
+
         var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_activeJobsLock)
         {
@@ -64,6 +66,7 @@ public sealed class TranslationQueueProcessor : ITranslationQueueProcessor
 
             if (jobCancellation.IsCancellationRequested)
             {
+                _logger.LogInformation("Translation job {JobId} cancellation requested; marking it cancelled.", job.Id);
                 await _jobStore.TryUpdateAsync(
                     currentJob with { State = TranslationJobState.Cancelled },
                     TranslationJobState.Processing,
@@ -79,6 +82,7 @@ public sealed class TranslationQueueProcessor : ITranslationQueueProcessor
             }
             catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
             {
+                _logger.LogInformation("Translation job {JobId} cancelled during execution.", job.Id);
                 await _jobStore.TryUpdateAsync(
                     currentJob with { State = TranslationJobState.Cancelled },
                     TranslationJobState.Processing,
@@ -106,6 +110,7 @@ public sealed class TranslationQueueProcessor : ITranslationQueueProcessor
             var completedJob = currentJob with { State = TranslationJobState.Completed };
             if (await _jobStore.TryUpdateAsync(completedJob, TranslationJobState.Processing, CancellationToken.None).ConfigureAwait(false))
             {
+                _logger.LogInformation("Translation job {JobId} completed successfully.", job.Id);
                 return completedJob;
             }
 
@@ -145,6 +150,8 @@ public sealed class TranslationQueueProcessor : ITranslationQueueProcessor
             {
                 continue;
             }
+
+            _logger.LogInformation("Translation job {JobId} cancelled and set to {State}.", jobId, TranslationJobState.Cancelled);
 
             if (job.State == TranslationJobState.Processing)
             {

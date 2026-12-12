@@ -32,7 +32,7 @@
                 </form>
 
                 <h2>Задания перевода</h2>
-                <p>Показываются задания в очереди, выполняющиеся и завершившиеся ошибкой. Упавшее задание можно запустить повторно.</p>
+                <p>Показываются задания в очереди, выполняющиеся, упавшие и отменённые. Активное задание можно отменить, упавшее запустить повторно, а упавшее или отменённое удалить.</p>
                 <div>
                     <button id="RefreshTranslationJobs" is="emby-button" type="button" class="raised emby-button">
                         <span>Обновить список</span>
@@ -68,6 +68,7 @@
             </div>
         </div>
         <script type="text/javascript">
+            // @ts-nocheck
             var VotConfig = {
                 pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f',
                 googleStatusTimer: null,
@@ -80,7 +81,9 @@
                     type: method,
                     url: ApiClient.getUrl('VOT/Translations/' + path),
                     contentType: 'application/json'
-                }).then(response => response.json());
+                }).then(function (response) {
+                    return response.status === 204 ? null : response.json();
+                });
             }
 
             function renderTranslationJobs(jobs) {
@@ -111,8 +114,28 @@
                     row.insertCell().textContent = job.SourceLanguage + ' → ' + job.TargetLanguage;
 
                     var state = job.State;
-                    row.insertCell().textContent = ({ Queued: 'В очереди', Processing: 'Выполняется', Failed: 'Ошибка' })[state] || state;
+                    row.insertCell().textContent = ({ Queued: 'В очереди', Processing: 'Выполняется', Failed: 'Ошибка', Cancelled: 'Отменено' })[state] || state;
                     var actionCell = row.insertCell();
+                    if (state === 'Queued' || state === 'Processing') {
+                        var cancelButton = document.createElement('button');
+                        cancelButton.type = 'button';
+                        cancelButton.className = 'raised emby-button';
+                        cancelButton.textContent = 'Отменить';
+                        cancelButton.addEventListener('click', function () {
+                            cancelButton.disabled = true;
+                            document.querySelector('#TranslationJobsStatus').textContent = 'Отменяю задание…';
+                            translationApi('POST', 'Jobs/' + encodeURIComponent(job.Id) + '/Cancel')
+                                .then(function () {
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Задание отменено.';
+                                    return loadCurrentJobs();
+                                })
+                                .catch(function () {
+                                    cancelButton.disabled = false;
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Не удалось отменить задание.';
+                                });
+                        });
+                        actionCell.appendChild(cancelButton);
+                    }
                     if (state === 'Failed') {
                         var retryButton = document.createElement('button');
                         retryButton.type = 'button';
@@ -132,6 +155,26 @@
                                 });
                         });
                         actionCell.appendChild(retryButton);
+                    }
+                    if (state === 'Failed' || state === 'Cancelled') {
+                        var deleteButton = document.createElement('button');
+                        deleteButton.type = 'button';
+                        deleteButton.className = 'raised emby-button';
+                        deleteButton.textContent = 'Удалить';
+                        deleteButton.addEventListener('click', function () {
+                            deleteButton.disabled = true;
+                            document.querySelector('#TranslationJobsStatus').textContent = 'Удаляю задание…';
+                            translationApi('DELETE', 'Jobs/' + encodeURIComponent(job.Id))
+                                .then(function () {
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Задание удалено.';
+                                    return loadCurrentJobs();
+                                })
+                                .catch(function () {
+                                    deleteButton.disabled = false;
+                                    document.querySelector('#TranslationJobsStatus').textContent = 'Не удалось удалить задание.';
+                                });
+                        });
+                        actionCell.appendChild(deleteButton);
                     }
                 });
                 container.appendChild(table);

@@ -169,7 +169,7 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
             return;
         }
 
-        await _translationCoordinator.EnqueueAsync(
+        var job = await _translationCoordinator.EnqueueAsync(
             new TranslationRequest(
                 itemId,
                 sourceLanguage,
@@ -177,5 +177,9 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
                 TranslationTrigger.LibraryAdded,
                 configuration.OriginalAudioVolumeDuringTranslationPercent),
             cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation(
+            "Automatic translation job {JobId} enqueued for item {ItemId}.",
+            job.Id,
+            itemId);
     }
 }

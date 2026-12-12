@@ -6,6 +6,7 @@ using Jellyfin.Plugin.VOT.Infrastructure.Media;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using TUnit.Assertions;
 using TUnit.Core;
@@ -24,7 +25,7 @@ public sealed class LocalExternalTranslationPublisherTests
             await File.WriteAllBytesAsync(sourcePath, [1, 2, 3]);
             var itemId = Guid.NewGuid();
             var libraryManager = CreateLibraryManager(itemId, sourcePath);
-            var publisher = new LocalExternalTranslationPublisher(libraryManager);
+            var publisher = new LocalExternalTranslationPublisher(libraryManager, NullLogger<LocalExternalTranslationPublisher>.Instance);
 
             var subtitles = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n\r\n"));
             await publisher.PublishAsync(itemId, "ru-RU", new MemoryStream([4, 5, 6]), subtitles, CancellationToken.None);
@@ -51,7 +52,7 @@ public sealed class LocalExternalTranslationPublisherTests
             await File.WriteAllBytesAsync(sourcePath, [1, 2, 3]);
             await File.WriteAllBytesAsync(audioPath, [7, 8, 9]);
             var itemId = Guid.NewGuid();
-            var publisher = new LocalExternalTranslationPublisher(CreateLibraryManager(itemId, sourcePath));
+            var publisher = new LocalExternalTranslationPublisher(CreateLibraryManager(itemId, sourcePath), NullLogger<LocalExternalTranslationPublisher>.Instance);
 
             await publisher.PublishAsync(itemId, "ru", new MemoryStream([4, 5, 6]), null, CancellationToken.None);
 
@@ -78,7 +79,7 @@ public sealed class LocalExternalTranslationPublisherTests
             await File.WriteAllTextAsync(subtitlesPath, "existing subtitles");
             await File.WriteAllBytesAsync(audioPath, [7, 8, 9]);
             var itemId = Guid.NewGuid();
-            var publisher = new LocalExternalTranslationPublisher(CreateLibraryManager(itemId, sourcePath));
+            var publisher = new LocalExternalTranslationPublisher(CreateLibraryManager(itemId, sourcePath), NullLogger<LocalExternalTranslationPublisher>.Instance);
 
             await publisher.PublishAsync(
                 itemId,

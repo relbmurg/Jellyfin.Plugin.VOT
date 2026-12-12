@@ -149,7 +149,7 @@ public sealed class TranslationController : ControllerBase
     /// <param name="jobId">The translation job identifier.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>No content on success.</returns>
-    [HttpDelete("Jobs/{jobId:guid}")]
+    [HttpPost("Jobs/{jobId:guid}/Cancel")]
     public async Task<IActionResult> CancelJob(Guid jobId, CancellationToken cancellationToken)
     {
         if (jobId == Guid.Empty)
@@ -165,6 +165,35 @@ public sealed class TranslationController : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
+        }
+    }
+
+    /// <summary>
+    /// Removes a failed or cancelled translation job.
+    /// </summary>
+    /// <param name="jobId">The translation job identifier.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>No content on success.</returns>
+    [HttpDelete("Jobs/{jobId:guid}")]
+    public async Task<IActionResult> RemoveJob(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (jobId == Guid.Empty)
+        {
+            return BadRequest(new { message = "A job identifier is required." });
+        }
+
+        try
+        {
+            await _translationCoordinator.RemoveAsync(jobId, cancellationToken).ConfigureAwait(false);
+            return NoContent();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { message = exception.Message });
         }
     }
 

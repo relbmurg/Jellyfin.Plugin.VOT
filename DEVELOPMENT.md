@@ -64,12 +64,15 @@ Implemented groundwork includes:
 - Google OAuth Device Flow, administrator-only endpoints, encrypted credentials/token vault, and a scheduled access-token refresh task.
 - Google Drive temporary MP4 upload and public-link handling, with permission revocation and file deletion after success, failure, or cancellation.
 - Yandex VOT client using the unofficial protobuf API, with audio and subtitle requests, status polling, cancellation, timeouts, response validation, and downloaded artifacts held in temporary files. Subtitle cue timestamps accept fractional millisecond JSON values and are rounded to the nearest millisecond when formatted as SRT.
-- Administrator-only endpoints to enqueue translation jobs, list current and failed jobs, inspect an individual job, retry failed jobs, and cancel a job.
+- Administrator-only endpoints to enqueue translation jobs, list queued, processing, failed, and cancelled jobs, inspect an individual job, retry failed jobs, cancel active jobs, and remove failed or cancelled jobs.
+- The configuration page shows state-specific actions: cancel queued or processing jobs, retry failed jobs, and delete failed or cancelled jobs.
+- Terminal job removal is atomic: failed and cancelled jobs can be removed, while queued, processing, and completed jobs cannot.
 - Translation API responses preserve DTO property names in PascalCase; the configuration page reads those fields directly.
 - Registered translation coordinator, queue processor, and handler, with a scheduled task that processes queued jobs.
 - Automatic enqueue for newly added videos with the configured source-language track, unless a target-language track already exists; active jobs are deduplicated atomically. Manual translation requests may rerun when a target-language track exists, allowing replacement of the plugin's translated sidecar.
 - Dependency registration for the job store, media adapter, library event subscriber, temporary Drive service, Yandex VOT client, and Google OAuth services.
-- TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, temporary Drive cleanup, Yandex input and response handling (including fractional subtitle timestamps), and audio/subtitle sidecar publication and replacement.
+- Info-level logging traces queue and job lifecycle transitions, media-track selection, lightweight MP4 creation, audio mixing and detected speech intervals, Google Drive upload/share/cleanup, Yandex status polling and artifact download, and local sidecar publication.
+- TUnit test project registered in `Jellyfin.Plugin.VOT.slnx`, with coverage for source-track selection, target-language skipping, queue completion/failure/cancellation, recovery, concurrent active-job deduplication, failed/cancelled job removal, temporary Drive cleanup, Yandex input and response handling (including fractional subtitle timestamps), and audio/subtitle sidecar publication and replacement.
 
 ## Dependencies and compatibility
 

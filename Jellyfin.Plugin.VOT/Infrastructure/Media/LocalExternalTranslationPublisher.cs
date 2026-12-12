@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Contracts;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.Media;
 
@@ -14,14 +16,19 @@ namespace Jellyfin.Plugin.VOT.Infrastructure.Media;
 public sealed class LocalExternalTranslationPublisher : IExternalTranslationPublisher
 {
     private readonly ILibraryManager _libraryManager;
+    private readonly ILogger<LocalExternalTranslationPublisher> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalExternalTranslationPublisher"/> class.
     /// </summary>
     /// <param name="libraryManager">Provides access to library items.</param>
-    public LocalExternalTranslationPublisher(ILibraryManager libraryManager)
+    /// <param name="logger">Logs sidecar publication progress.</param>
+    public LocalExternalTranslationPublisher(
+        ILibraryManager libraryManager,
+        ILogger<LocalExternalTranslationPublisher> logger)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <inheritdoc />
@@ -75,6 +82,11 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
         var subtitlesOutputPath = File.Exists(markedSubtitlesPath) || File.Exists(standardSubtitlesPath)
             ? markedSubtitlesPath
             : standardSubtitlesPath;
+        _logger.LogInformation(
+            "Publishing translated sidecars for item {ItemId}: audio {AudioPath}, subtitles {SubtitlesPath}.",
+            itemId,
+            audioOutputPath,
+            translatedSubtitles is null ? "not requested" : subtitlesOutputPath);
         var temporaryAudioPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.audio.tmp");
         var temporarySubtitlesPath = Path.Combine(directory, $".jellyfin-vot-{Guid.NewGuid():N}.subtitles.tmp");
         var audioExisted = File.Exists(audioOutputPath);
@@ -111,6 +123,8 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
                 subtitlesPublicationAttempted = true;
                 File.Move(temporarySubtitlesPath, subtitlesOutputPath, overwrite: true);
             }
+
+            _logger.LogInformation("Translated sidecar publication completed for item {ItemId}.", itemId);
         }
         catch (Exception publicationException) when (audioPublicationAttempted || subtitlesPublicationAttempted)
         {

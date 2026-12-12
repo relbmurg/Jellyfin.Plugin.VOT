@@ -12,6 +12,8 @@ using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.VOT.Infrastructure.Media;
 
@@ -25,16 +27,22 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaEncoder _mediaEncoder;
+    private readonly ILogger<JellyfinTranslationMediaSource> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JellyfinTranslationMediaSource"/> class.
     /// </summary>
     /// <param name="libraryManager">Provides access to library items.</param>
     /// <param name="mediaEncoder">Provides Jellyfin's configured FFmpeg executable.</param>
-    public JellyfinTranslationMediaSource(ILibraryManager libraryManager, IMediaEncoder mediaEncoder)
+    /// <param name="logger">Logs media preparation and mixing progress.</param>
+    public JellyfinTranslationMediaSource(
+        ILibraryManager libraryManager,
+        IMediaEncoder mediaEncoder,
+        ILogger<JellyfinTranslationMediaSource>? logger = null)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
         _mediaEncoder = mediaEncoder ?? throw new ArgumentNullException(nameof(mediaEncoder));
+        _logger = logger ?? NullLogger<JellyfinTranslationMediaSource>.Instance;
     }
 
     /// <inheritdoc />
@@ -80,6 +88,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
         var duration = TimeSpan.FromTicks(item.RunTimeTicks.Value);
         var outputPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-{Guid.NewGuid():N}.mp4");
+        _logger.LogInformation("Creating lightweight MP4 for item {ItemId}, audio track {TrackIndex}, duration {Duration}.", itemId, trackIndex, duration);
         var prepared = false;
         try
         {
@@ -95,6 +104,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
                 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
             prepared = true;
+            _logger.LogInformation("Lightweight MP4 created for item {ItemId}, audio track {TrackIndex}.", itemId, trackIndex);
             return audioStream;
         }
         finally
@@ -151,12 +161,14 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
         var duration = TimeSpan.FromTicks(item.RunTimeTicks.Value);
         var translatedPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-translated-{Guid.NewGuid():N}.mp3");
+        _logger.LogInformation("Starting translated-audio mixing for item {ItemId}, audio track {TrackIndex}, original volume {VolumePercent}%. ", itemId, trackIndex, originalVolumeDuringTranslationPercent);
         var outputPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-mixed-{Guid.NewGuid():N}.mp3");
         var prepared = false;
         try
         {
             await CopyStreamToFileAsync(translatedAudio, translatedPath, cancellationToken).ConfigureAwait(false);
             var speechIntervals = await DetectSpeechIntervalsAsync(translatedPath, duration, cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation("Detected {IntervalCount} translated speech intervals for item {ItemId}.", speechIntervals.Count, itemId);
             await MixAudioAsync(
                     inputPath,
                     trackIndex,
@@ -178,6 +190,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
                 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
             prepared = true;
+            _logger.LogInformation("Translated and original audio mixing completed for item {ItemId}.", itemId);
             return mixedStream;
         }
         finally

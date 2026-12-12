@@ -57,4 +57,12 @@ public interface ITranslationCoordinator
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation.</returns>
     Task CancelAsync(Guid jobId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes a failed or cancelled translation job.
+    /// </summary>
+    /// <param name="jobId">The identifier of the job to remove.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    Task RemoveAsync(Guid jobId, CancellationToken cancellationToken);
 }

@@ -65,6 +65,13 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
             throw new InvalidOperationException("The source and target languages must be different.");
         }
 
+        _logger.LogInformation(
+            "Starting translation job {JobId} for item {ItemId}: {SourceLanguage} -> {TargetLanguage}, trigger {Trigger}.",
+            job.Id,
+            job.ItemId,
+            sourceLanguage,
+            targetLanguage,
+            job.Request.Trigger);
         var audioTracks = await _mediaSource.GetAudioTracksAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
         if (job.Request.Trigger == TranslationTrigger.LibraryAdded)
         {
@@ -107,12 +114,18 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
 
         var mediaDuration = selectedTrack.MediaDuration
             ?? throw new InvalidOperationException($"The media item for audio track {selectedTrack.Index} does not have a known positive duration.");
+        _logger.LogInformation(
+            "Translation job {JobId}: selected audio track {TrackIndex}; preparing lightweight media copy.",
+            job.Id,
+            selectedTrack.Index);
         using var sourceVideo = await _mediaSource.OpenLightweightVideoCopyAsync(job.ItemId, selectedTrack.Index, cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("Translation job {JobId}: lightweight media copy is ready; starting Yandex voice-over.", job.Id);
         using var translatedMedia = await _temporaryMediaShare.ProcessWithTemporaryShareAsync(
                 sourceVideo,
                 (sourceVideoUrl, token) => _voiceOverClient.TranslateAsync(sourceVideoUrl, mediaDuration, sourceLanguage, targetLanguage, token),
                 cancellationToken)
             .ConfigureAwait(false);
+        _logger.LogInformation("Translation job {JobId}: Yandex voice-over returned audio and optional subtitles.", job.Id);
 
         var originalVolume = Math.Clamp(job.Request.OriginalAudioVolumeDuringTranslationPercent, 0, 100);
         using var mixedAudio = await _mediaSource.MixTranslatedAudioAsync(
@@ -122,6 +135,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
                 originalVolume,
                 cancellationToken)
             .ConfigureAwait(false);
+        _logger.LogInformation("Translation job {JobId}: audio mixing completed.", job.Id);
 
         await _translationPublisher.PublishAsync(
                 job.ItemId,
@@ -130,5 +144,6 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
                 translatedMedia.Subtitles,
                 cancellationToken)
             .ConfigureAwait(false);
+        _logger.LogInformation("Translation job {JobId}: translated audio and subtitle sidecars published.", job.Id);
     }
 }

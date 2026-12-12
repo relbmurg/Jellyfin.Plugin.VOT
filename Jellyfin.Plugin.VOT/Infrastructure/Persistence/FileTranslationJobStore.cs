@@ -181,6 +181,29 @@ public sealed class FileTranslationJobStore : ITranslationJobStore, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public async Task<bool> TryRemoveAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var jobs = await LoadJobsAsync(cancellationToken).ConfigureAwait(false);
+            var index = jobs.FindIndex(job => job.Id == jobId);
+            if (index < 0 || jobs[index].State is not (TranslationJobState.Failed or TranslationJobState.Cancelled))
+            {
+                return false;
+            }
+
+            jobs.RemoveAt(index);
+            await SaveJobsAsync(jobs, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<List<TranslationJob>> LoadJobsAsync(CancellationToken cancellationToken)
     {
         if (!File.Exists(_filePath))

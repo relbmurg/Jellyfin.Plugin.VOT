@@ -26,16 +26,17 @@ public sealed class TranslationCoordinatorTests
             var queued = CreateJob(TranslationJobState.Queued);
             var processing = CreateJob(TranslationJobState.Processing);
             var failed = CreateJob(TranslationJobState.Failed);
+            var cancelled = CreateJob(TranslationJobState.Cancelled);
             await store.AddAsync(queued, CancellationToken.None);
             await store.AddAsync(processing, CancellationToken.None);
             await store.AddAsync(failed, CancellationToken.None);
+            await store.AddAsync(cancelled, CancellationToken.None);
             await store.AddAsync(CreateJob(TranslationJobState.Completed), CancellationToken.None);
-            await store.AddAsync(CreateJob(TranslationJobState.Cancelled), CancellationToken.None);
             var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
 
             var jobs = await coordinator.GetCurrentJobsAsync(CancellationToken.None);
 
-            await Assert.That(jobs.Select(job => job.Id).ToArray()).IsEquivalentTo([queued.Id, processing.Id, failed.Id]);
+            await Assert.That(jobs.Select(job => job.Id).ToArray()).IsEquivalentTo([queued.Id, processing.Id, failed.Id, cancelled.Id]);
         }
         finally
         {
@@ -63,6 +64,30 @@ public sealed class TranslationCoordinatorTests
             await Assert.That(jobs.Count).IsEqualTo(2);
             await Assert.That(jobs.Single(job => job.Id == failed.Id).State).IsEqualTo(TranslationJobState.Failed);
             await Assert.That(jobs.Single(job => job.Id == retry.Id).State).IsEqualTo(TranslationJobState.Queued);
+        }
+        finally
+        {
+            DeleteTemporaryConfigurationPath(configurationPath);
+        }
+    }
+
+    [Test]
+    public async Task RemoveAsync_RemovesFailedJobAndRejectsQueuedJob()
+    {
+        var configurationPath = CreateTemporaryConfigurationPath();
+        try
+        {
+            using var store = CreateStore(configurationPath);
+            var failed = CreateJob(TranslationJobState.Failed);
+            var queued = CreateJob(TranslationJobState.Queued);
+            await store.AddAsync(failed, CancellationToken.None);
+            await store.AddAsync(queued, CancellationToken.None);
+            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
+
+            await coordinator.RemoveAsync(failed.Id, CancellationToken.None);
+            await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNull();
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await coordinator.RemoveAsync(queued.Id, CancellationToken.None));
         }
         finally
         {

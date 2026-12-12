@@ -93,6 +93,11 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
         var errors = 0;
         VotSession? session = null;
 
+        _logger.LogInformation(
+            "Starting Yandex VOT translation: {SourceLanguage} -> {TargetLanguage}, media duration {DurationSeconds} seconds.",
+            requestLanguage,
+            responseLanguage,
+            mediaDuration.TotalSeconds);
         try
         {
             while (true)
@@ -115,6 +120,7 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                         .ConfigureAwait(false);
                     var translation = DecodeTranslationResponse(responseBytes);
                     errors = 0;
+                    _logger.LogInformation("Yandex VOT translation status {Status} received.", translation.Status);
 
                     switch (translation.Status)
                     {
@@ -126,6 +132,7 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                                 throw new InvalidDataException("Yandex reported a completed translation without an audio URL.");
                             }
 
+                            _logger.LogInformation("Yandex VOT translation completed; downloading translated audio.");
                             var audio = await DownloadAudioAsync(translation.AudioUrl, operationToken).ConfigureAwait(false);
                             try
                             {
@@ -137,6 +144,7 @@ public sealed class YandexVoiceOverClient : IYandexVoiceOverClient
                                         session,
                                         operationToken)
                                     .ConfigureAwait(false);
+                                _logger.LogInformation("Yandex VOT audio and subtitle artifacts downloaded.");
                                 return new TranslationResult(audio, subtitles);
                             }
                             catch

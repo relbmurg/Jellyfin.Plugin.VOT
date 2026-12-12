@@ -146,5 +146,17 @@ public sealed class TranslationQueueProcessorTests
             _jobs[index] = job;
             return Task.FromResult(true);
         }
+
+        public Task<bool> TryRemoveAsync(Guid jobId, CancellationToken cancellationToken)
+        {
+            var index = _jobs.FindIndex(job => job.Id == jobId);
+            if (index < 0 || _jobs[index].State is not (TranslationJobState.Failed or TranslationJobState.Cancelled))
+            {
+                return Task.FromResult(false);
+            }
+
+            _jobs.RemoveAt(index);
+            return Task.FromResult(true);
+        }
     }
 }
