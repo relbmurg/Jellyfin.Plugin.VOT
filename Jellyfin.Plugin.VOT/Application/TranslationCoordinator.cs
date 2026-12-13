@@ -15,16 +15,22 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
 {
     private readonly ITranslationJobStore _jobStore;
     private readonly ITranslationQueueProcessor _queueProcessor;
+    private readonly ITranslationJobPrecondition _jobPrecondition;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslationCoordinator"/> class.
     /// </summary>
     /// <param name="jobStore">The persistent translation job store.</param>
     /// <param name="queueProcessor">The translation queue processor.</param>
-    public TranslationCoordinator(ITranslationJobStore jobStore, ITranslationQueueProcessor queueProcessor)
+    /// <param name="jobPrecondition">Validates current requirements for queueing and processing jobs.</param>
+    public TranslationCoordinator(
+        ITranslationJobStore jobStore,
+        ITranslationQueueProcessor queueProcessor,
+        ITranslationJobPrecondition jobPrecondition)
     {
         _jobStore = jobStore ?? throw new ArgumentNullException(nameof(jobStore));
         _queueProcessor = queueProcessor ?? throw new ArgumentNullException(nameof(queueProcessor));
+        _jobPrecondition = jobPrecondition ?? throw new ArgumentNullException(nameof(jobPrecondition));
     }
 
     /// <inheritdoc />
@@ -59,6 +65,7 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
             throw new ArgumentOutOfRangeException(nameof(request), "The translation trigger is not supported.");
         }
 
+        await _jobPrecondition.EnsureCanProcessAsync(request.ItemId, cancellationToken).ConfigureAwait(false);
         var job = new TranslationJob(Guid.NewGuid(), request, TranslationJobState.Queued);
         return await _jobStore.AddOrGetActiveAsync(job, cancellationToken).ConfigureAwait(false);
     }
@@ -98,6 +105,7 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
             throw new InvalidOperationException($"Translation job {jobId} is not failed and cannot be retried.");
         }
 
+        await _jobPrecondition.EnsureCanProcessAsync(failedJob.ItemId, cancellationToken).ConfigureAwait(false);
         var retry = new TranslationJob(
             Guid.NewGuid(),
             failedJob.Request with { Trigger = TranslationTrigger.UserRequested },

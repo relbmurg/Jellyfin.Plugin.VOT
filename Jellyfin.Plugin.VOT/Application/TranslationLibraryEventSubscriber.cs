@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Jellyfin.Data.Events;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
+using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
@@ -124,6 +125,14 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
     {
         var configuration = Plugin.Instance?.Configuration
             ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+        if (!LibraryTranslationScopeMatcher.IsAllowed(_libraryManager, configuration, itemId))
+        {
+            _logger.LogInformation(
+                "Skipping automatic translation for item {ItemId}: it is outside the enabled directories for its library.",
+                itemId);
+            return;
+        }
+
         var sourceLanguage = configuration.SourceLanguage;
         var targetLanguage = configuration.TargetLanguage;
         if (!TranslationSourceLanguageSelector.IsSupportedSelection(sourceLanguage))
@@ -153,14 +162,27 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
             return;
         }
 
-        var job = await _translationCoordinator.EnqueueAsync(
-            new TranslationRequest(
+        TranslationJob job;
+        try
+        {
+            job = await _translationCoordinator.EnqueueAsync(
+                new TranslationRequest(
+                    itemId,
+                    sourceLanguage,
+                    targetLanguage,
+                    TranslationTrigger.LibraryAdded,
+                    configuration.OriginalAudioVolumeDuringTranslationPercent),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _logger.LogInformation(
+                "Skipping automatic translation for item {ItemId}: {Reason}",
                 itemId,
-                sourceLanguage,
-                targetLanguage,
-                TranslationTrigger.LibraryAdded,
-                configuration.OriginalAudioVolumeDuringTranslationPercent),
-            cancellationToken).ConfigureAwait(false);
+                exception.Message);
+            return;
+        }
+
         _logger.LogInformation(
             "Automatic translation job {JobId} enqueued for item {ItemId}.",
             job.Id,

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Api.Contracts;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
+using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -47,6 +48,30 @@ public sealed class TranslationController : ControllerBase
     }
 
     /// <summary>
+    /// Gets Jellyfin libraries and their configured translation directories.
+    /// </summary>
+    /// <returns>Libraries with configured and available directory scopes.</returns>
+    [HttpGet("Libraries")]
+    public ActionResult<IReadOnlyList<LibraryTranslationScopeSummary>> GetLibraries()
+    {
+        var configuration = Plugin.Instance?.Configuration
+            ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+        var libraries = _libraryManager.GetVirtualFolders()
+            .Select(folder =>
+            {
+                var scope = configuration.LibraryScopes?.FirstOrDefault(candidate =>
+                    string.Equals(candidate.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase));
+                return new LibraryTranslationScopeSummary(
+                    folder.ItemId,
+                    folder.Name,
+                    (folder.Locations ?? []).ToArray(),
+                    scope?.AllowedDirectories?.ToArray() ?? []);
+            })
+            .ToArray();
+        return Ok(libraries);
+    }
+
+    /// <summary>
     /// Enqueues a translation job using the configured source and target languages.
     /// </summary>
     /// <param name="itemId">The media library item identifier.</param>
@@ -62,6 +87,11 @@ public sealed class TranslationController : ControllerBase
 
         var configuration = Plugin.Instance?.Configuration
             ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+        if (!LibraryTranslationScopeMatcher.IsAllowed(_libraryManager, configuration, itemId))
+        {
+            return BadRequest(new { message = "Translation is not enabled for this media item's library directory." });
+        }
+
         try
         {
             var request = new TranslationRequest(
@@ -76,6 +106,10 @@ public sealed class TranslationController : ControllerBase
         catch (ArgumentException exception)
         {
             return BadRequest(new { message = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { message = exception.Message });
         }
     }
 

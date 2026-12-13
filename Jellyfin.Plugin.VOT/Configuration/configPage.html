@@ -24,6 +24,10 @@
                         </select>
                         <div class="fieldDescription">Для выбранного языка используется дорожка по умолчанию или первая доступная. В автоматическом режиме выбирается поддерживаемая дорожка по умолчанию, иначе первая дорожка на поддерживаемом языке.</div>
                     </div>
+                    <h3>Библиотеки и разрешённые каталоги</h3>
+                    <div id="LibraryTranslationScopes" class="inputContainer">
+                        <div class="fieldDescription">Загрузка списка библиотек…</div>
+                    </div>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused">Язык перевода</label>
                         <div>Русский</div>
@@ -93,6 +97,61 @@
                     contentType: 'application/json'
                 }).then(function (response) {
                     return response.status === 204 ? null : response.json();
+                });
+            }
+
+            function loadLibraryScopes() {
+                return translationApi('GET', 'Libraries').then(function (libraries) {
+                    var container = document.querySelector('#LibraryTranslationScopes');
+                    container.replaceChildren();
+                    if (!libraries.length) {
+                        container.textContent = 'Библиотеки Jellyfin не найдены.';
+                        return;
+                    }
+
+                    libraries.forEach(function (library) {
+                        var block = document.createElement('fieldset');
+                        block.style.marginBottom = '1.5em';
+                        var legend = document.createElement('legend');
+                        legend.textContent = library.Name + ' (' + library.LibraryId + ')';
+                        block.appendChild(legend);
+
+                        var availableDirectories = library.LibraryDirectories || [];
+                        var allowedDirectories = library.AllowedDirectories || [];
+                        allowedDirectories.forEach(function (allowed) {
+                            if (!availableDirectories.some(function (directory) {
+                                return String(directory).toLowerCase() === String(allowed).toLowerCase();
+                            })) {
+                                availableDirectories.push(allowed);
+                            }
+                        });
+
+                        if (!availableDirectories.length) {
+                            var empty = document.createElement('div');
+                            empty.className = 'fieldDescription';
+                            empty.textContent = 'В этой библиотеке нет доступных каталогов.';
+                            block.appendChild(empty);
+                        }
+
+                        availableDirectories.forEach(function (directory) {
+                            var label = document.createElement('label');
+                            label.style.display = 'block';
+                            var checkbox = document.createElement('input');
+                            checkbox.type = 'checkbox';
+                            checkbox.dataset.libraryId = library.LibraryId;
+                            checkbox.dataset.directory = directory;
+                            checkbox.checked = allowedDirectories.some(function (allowed) {
+                                return String(allowed).toLowerCase() === String(directory).toLowerCase();
+                            });
+                            label.appendChild(checkbox);
+                            label.appendChild(document.createTextNode(' ' + directory));
+                            block.appendChild(label);
+                        });
+
+                        container.appendChild(block);
+                    });
+                }).catch(function () {
+                    document.querySelector('#LibraryTranslationScopes').textContent = 'Не удалось загрузить библиотеки Jellyfin.';
                 });
             }
 
@@ -257,6 +316,7 @@
                                 ? Math.max(0, Math.min(100, config.OriginalAudioVolumeDuringTranslationPercent))
                                 : 20;
                         Dashboard.hideLoadingMsg();
+                        loadLibraryScopes();
                         loadGoogleStatus();
                         loadCurrentJobs();
                         if (!VotConfig.translationJobsTimer) {
@@ -310,6 +370,23 @@
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
                     config.SourceLanguage = document.querySelector('#SourceLanguage').value;
+                    var scopesByLibrary = {};
+                    Array.prototype.forEach.call(document.querySelectorAll('#LibraryTranslationScopes input[type="checkbox"][data-library-id]'), function (checkbox) {
+                        if (!checkbox.checked) {
+                            return;
+                        }
+                        var libraryId = checkbox.dataset.libraryId;
+                        if (!scopesByLibrary[libraryId]) {
+                            scopesByLibrary[libraryId] = [];
+                        }
+                        scopesByLibrary[libraryId].push(checkbox.dataset.directory);
+                    });
+                    config.LibraryScopes = Object.keys(scopesByLibrary).map(function (libraryId) {
+                        return {
+                            LibraryId: libraryId,
+                            AllowedDirectories: scopesByLibrary[libraryId]
+                        };
+                    });
                     var originalVolume = Number.parseInt(document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value, 10);
                     config.OriginalAudioVolumeDuringTranslationPercent =
                         Number.isFinite(originalVolume) ? Math.max(0, Math.min(100, originalVolume)) : 20;

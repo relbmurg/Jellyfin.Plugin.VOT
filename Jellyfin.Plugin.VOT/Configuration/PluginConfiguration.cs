@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Model.Plugins;
 
@@ -15,6 +17,7 @@ public class PluginConfiguration : BasePluginConfiguration
     {
         SourceLanguage = TranslationLanguages.Automatic;
         OriginalAudioVolumeDuringTranslationPercent = 20;
+        LibraryScopes = [];
     }
 
     /// <summary>
@@ -31,4 +34,10 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the original-audio volume, as a percentage, while translated speech is active.
     /// </summary>
     public int OriginalAudioVolumeDuringTranslationPercent { get; set; }
+
+    /// <summary>
+    /// Gets or sets translation directory scopes for individual Jellyfin libraries.
+    /// </summary>
+    [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Jellyfin configuration serialization requires a settable collection.")]
+    public Collection<LibraryTranslationScope> LibraryScopes { get; set; }
 }

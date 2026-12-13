@@ -18,6 +18,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
     private readonly ITemporaryMediaShare _temporaryMediaShare;
     private readonly IYandexVoiceOverClient _voiceOverClient;
     private readonly IExternalTranslationPublisher _translationPublisher;
+    private readonly ITranslationJobPrecondition _jobPrecondition;
     private readonly ILogger<TranslationJobHandler> _logger;
 
     /// <summary>
@@ -27,18 +28,21 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
     /// <param name="temporaryMediaShare">Uploads and temporarily shares the lightweight video copy.</param>
     /// <param name="voiceOverClient">Translates video using Yandex.</param>
     /// <param name="translationPublisher">Publishes translated audio and subtitles as sidecars.</param>
+    /// <param name="jobPrecondition">Validates current requirements before processing.</param>
     /// <param name="logger">The logger.</param>
     public TranslationJobHandler(
         ITranslationMediaSource mediaSource,
         ITemporaryMediaShare temporaryMediaShare,
         IYandexVoiceOverClient voiceOverClient,
         IExternalTranslationPublisher translationPublisher,
+        ITranslationJobPrecondition jobPrecondition,
         ILogger<TranslationJobHandler> logger)
     {
         _mediaSource = mediaSource ?? throw new ArgumentNullException(nameof(mediaSource));
         _temporaryMediaShare = temporaryMediaShare ?? throw new ArgumentNullException(nameof(temporaryMediaShare));
         _voiceOverClient = voiceOverClient ?? throw new ArgumentNullException(nameof(voiceOverClient));
         _translationPublisher = translationPublisher ?? throw new ArgumentNullException(nameof(translationPublisher));
+        _jobPrecondition = jobPrecondition ?? throw new ArgumentNullException(nameof(jobPrecondition));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -47,6 +51,8 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(job.Request);
+
+        await _jobPrecondition.EnsureCanProcessAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
 
         var requestedSourceLanguage = job.Request.SourceLanguage;
         var targetLanguage = job.Request.TargetLanguage;

@@ -32,7 +32,7 @@ public sealed class TranslationCoordinatorTests
             await store.AddAsync(failed, CancellationToken.None);
             await store.AddAsync(cancelled, CancellationToken.None);
             await store.AddAsync(CreateJob(TranslationJobState.Completed), CancellationToken.None);
-            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
+            var coordinator = CreateCoordinator(store);
 
             var jobs = await coordinator.GetCurrentJobsAsync(CancellationToken.None);
 
@@ -53,7 +53,7 @@ public sealed class TranslationCoordinatorTests
             using var store = CreateStore(configurationPath);
             var failed = CreateJob(TranslationJobState.Failed);
             await store.AddAsync(failed, CancellationToken.None);
-            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
+            var coordinator = CreateCoordinator(store);
 
             var retry = await coordinator.RetryAsync(failed.Id, CancellationToken.None);
             var jobs = await store.GetByItemIdAsync(failed.ItemId, CancellationToken.None);
@@ -72,6 +72,29 @@ public sealed class TranslationCoordinatorTests
     }
 
     [Test]
+    public async Task EnqueueAsync_RejectsRequestWhenCurrentPreconditionsFail()
+    {
+        var configurationPath = CreateTemporaryConfigurationPath();
+        try
+        {
+            using var store = CreateStore(configurationPath);
+            var precondition = Substitute.For<ITranslationJobPrecondition>();
+            precondition.EnsureCanProcessAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromException(new InvalidOperationException("Google Drive is not authorized.")));
+            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>(), precondition);
+            var request = new TranslationRequest(Guid.NewGuid(), "en", "ru", TranslationTrigger.UserRequested);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await coordinator.EnqueueAsync(request, CancellationToken.None));
+            await Assert.That(await store.GetAllAsync(CancellationToken.None)).Count().IsEqualTo(0);
+        }
+        finally
+        {
+            DeleteTemporaryConfigurationPath(configurationPath);
+        }
+    }
+
+    [Test]
     public async Task RemoveAsync_RemovesFailedJobAndRejectsQueuedJob()
     {
         var configurationPath = CreateTemporaryConfigurationPath();
@@ -82,7 +105,7 @@ public sealed class TranslationCoordinatorTests
             var queued = CreateJob(TranslationJobState.Queued);
             await store.AddAsync(failed, CancellationToken.None);
             await store.AddAsync(queued, CancellationToken.None);
-            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
+            var coordinator = CreateCoordinator(store);
 
             await coordinator.RemoveAsync(failed.Id, CancellationToken.None);
             await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNull();
@@ -106,7 +129,7 @@ public sealed class TranslationCoordinatorTests
             var active = CreateJob(TranslationJobState.Queued) with { Request = failed.Request };
             await store.AddAsync(failed, CancellationToken.None);
             await store.AddAsync(active, CancellationToken.None);
-            var coordinator = new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>());
+            var coordinator = CreateCoordinator(store);
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await coordinator.RetryAsync(failed.Id, CancellationToken.None));
@@ -115,6 +138,13 @@ public sealed class TranslationCoordinatorTests
         {
             DeleteTemporaryConfigurationPath(configurationPath);
         }
+    }
+
+    private static TranslationCoordinator CreateCoordinator(ITranslationJobStore store)
+    {
+        var precondition = Substitute.For<ITranslationJobPrecondition>();
+        precondition.EnsureCanProcessAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        return new TranslationCoordinator(store, Substitute.For<ITranslationQueueProcessor>(), precondition);
     }
 
     private static FileTranslationJobStore CreateStore(string configurationPath)

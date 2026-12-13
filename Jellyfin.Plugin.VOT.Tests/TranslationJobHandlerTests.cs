@@ -3,6 +3,7 @@ using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Jellyfin.Plugin.VOT.Tests;
 
@@ -120,6 +121,21 @@ public sealed class TranslationJobHandlerTests
     }
 
     [Test]
+    public async Task ExecuteAsync_RejectsJobWhenCurrentPreconditionsFail()
+    {
+        var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "en", true, TimeSpan.FromMinutes(2))]);
+        var precondition = Substitute.For<ITranslationJobPrecondition>();
+        precondition.EnsureCanProcessAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("The media path is no longer enabled.")));
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), new FakeAudioTrackPublisher(), precondition);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await handler.ExecuteAsync(CreateJob("en", "ru"), CancellationToken.None));
+
+        await Assert.That(mediaSource.GetAudioTracksCallCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ExecuteAsync_PublishesAudioWhenYandexReturnsNoSubtitles()
     {
         var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "en", true, TimeSpan.FromMinutes(2))]);
@@ -136,13 +152,21 @@ public sealed class TranslationJobHandlerTests
     private static TranslationJobHandler CreateHandler(
         FakeMediaSource mediaSource,
         FakeVoiceOverClient voiceOverClient,
-        FakeAudioTrackPublisher publisher)
+        FakeAudioTrackPublisher publisher,
+        ITranslationJobPrecondition? jobPrecondition = null)
     {
+        if (jobPrecondition is null)
+        {
+            jobPrecondition = Substitute.For<ITranslationJobPrecondition>();
+            jobPrecondition.EnsureCanProcessAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        }
+
         return new TranslationJobHandler(
             mediaSource,
             new FakeTemporaryMediaShare(),
             voiceOverClient,
             publisher,
+            jobPrecondition,
             NullLogger<TranslationJobHandler>.Instance);
     }
 
@@ -160,6 +184,8 @@ public sealed class TranslationJobHandlerTests
 
     private sealed class FakeMediaSource(IReadOnlyList<MediaAudioTrack> tracks) : ITranslationMediaSource
     {
+        public int GetAudioTracksCallCount { get; private set; }
+
         public int? OpenedTrackIndex { get; private set; }
 
         public int? MixedTrackIndex { get; private set; }
@@ -168,6 +194,7 @@ public sealed class TranslationJobHandlerTests
 
         public Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken)
         {
+            GetAudioTracksCallCount++;
             return Task.FromResult(tracks);
         }
 
