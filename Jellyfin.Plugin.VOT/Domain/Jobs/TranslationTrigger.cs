@@ -11,6 +11,11 @@ public enum TranslationTrigger
     LibraryAdded,
 
     /// <summary>
+    /// A scheduled scan found an untranslated video.
+    /// </summary>
+    LibraryScan,
+
+    /// <summary>
     /// A user requested the translation.
     /// </summary>
     UserRequested

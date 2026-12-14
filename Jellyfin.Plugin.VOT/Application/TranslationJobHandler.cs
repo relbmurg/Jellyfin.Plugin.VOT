@@ -67,7 +67,7 @@ public sealed class TranslationJobHandler : ITranslationJobHandler
         }
 
         var audioTracks = await _mediaSource.GetAudioTracksAsync(job.ItemId, cancellationToken).ConfigureAwait(false);
-        if (job.Request.Trigger == TranslationTrigger.LibraryAdded)
+        if (job.Request.Trigger is TranslationTrigger.LibraryAdded or TranslationTrigger.LibraryScan)
         {
             foreach (var track in audioTracks)
             {

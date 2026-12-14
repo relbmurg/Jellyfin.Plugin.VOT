@@ -103,6 +103,19 @@ public sealed class TranslationJobHandlerTests
     }
 
     [Test]
+    public async Task ExecuteAsync_SkipsLibraryScanTranslationWhenTargetLanguageTrackAlreadyExists()
+    {
+        var mediaSource = new FakeMediaSource([new MediaAudioTrack(0, "ru-RU", true)]);
+        var publisher = new FakeAudioTrackPublisher();
+        var handler = CreateHandler(mediaSource, new FakeVoiceOverClient(), publisher);
+
+        await handler.ExecuteAsync(CreateJob("en", "ru", trigger: TranslationTrigger.LibraryScan), CancellationToken.None);
+
+        await Assert.That(mediaSource.OpenedTrackIndex).IsNull();
+        await Assert.That(publisher.PublishCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ExecuteAsync_ReprocessesManualTranslationWhenTargetLanguageTrackAlreadyExists()
     {
         var mediaSource = new FakeMediaSource(

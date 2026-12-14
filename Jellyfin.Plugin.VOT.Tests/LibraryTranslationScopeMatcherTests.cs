@@ -28,6 +28,8 @@ public sealed class LibraryTranslationScopeMatcherTests
 
         await Assert.That(restored.LibraryScopes).Count().IsEqualTo(1);
         await Assert.That(restored.LibraryScopes[0].AllowedDirectories).Count().IsEqualTo(2);
+        await Assert.That(restored.TranslateWhenMediaAdded).IsTrue();
+        await Assert.That(restored.AutomaticallyScanLibrary).IsFalse();
     }
 
     [Test]

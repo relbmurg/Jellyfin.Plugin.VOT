@@ -34,6 +34,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ITranslationJobStore, FileTranslationJobStore>();
         serviceCollection.AddSingleton<ITranslationMediaSource, JellyfinTranslationMediaSource>();
         serviceCollection.AddSingleton<IExternalTranslationPublisher, LocalExternalTranslationPublisher>();
+        serviceCollection.AddSingleton<AutomaticTranslationEnqueuer>();
         serviceCollection.AddSingleton<ITranslationJobPrecondition, TranslationJobPrecondition>();
         serviceCollection.AddSingleton<ITranslationJobHandler, TranslationJobHandler>();
         serviceCollection.AddSingleton<ITranslationQueueProcessor, TranslationQueueProcessor>();
@@ -43,5 +44,6 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<GoogleDriveOAuthService>();
         serviceCollection.AddSingleton<IScheduledTask, GoogleAccessTokenRefreshTask>();
         serviceCollection.AddSingleton<IScheduledTask, TranslationQueueTask>();
+        serviceCollection.AddSingleton<IScheduledTask, LibraryTranslationScanTask>();
     }
 }

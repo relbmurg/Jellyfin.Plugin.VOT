@@ -5,9 +5,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Jellyfin.Data.Events;
-using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
-using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
@@ -23,8 +21,7 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
 {
     private readonly ILibraryManager _libraryManager;
     private readonly IProviderManager _providerManager;
-    private readonly ITranslationMediaSource _mediaSource;
-    private readonly ITranslationCoordinator _translationCoordinator;
+    private readonly AutomaticTranslationEnqueuer _automaticTranslationEnqueuer;
     private readonly ILogger<TranslationLibraryEventSubscriber> _logger;
     private readonly ConcurrentDictionary<Guid, byte> _pendingItems = new();
     private readonly Channel<Guid> _readyItems = Channel.CreateUnbounded<Guid>(new UnboundedChannelOptions { SingleReader = true });
@@ -34,20 +31,17 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
     /// </summary>
     /// <param name="libraryManager">Provides Jellyfin library events.</param>
     /// <param name="providerManager">Provides metadata refresh events.</param>
-    /// <param name="mediaSource">Provides audio track metadata.</param>
-    /// <param name="translationCoordinator">Enqueues translation jobs.</param>
+    /// <param name="automaticTranslationEnqueuer">Checks and enqueues eligible media items.</param>
     /// <param name="logger">The logger.</param>
     public TranslationLibraryEventSubscriber(
         ILibraryManager libraryManager,
         IProviderManager providerManager,
-        ITranslationMediaSource mediaSource,
-        ITranslationCoordinator translationCoordinator,
+        AutomaticTranslationEnqueuer automaticTranslationEnqueuer,
         ILogger<TranslationLibraryEventSubscriber> logger)
     {
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
         _providerManager = providerManager ?? throw new ArgumentNullException(nameof(providerManager));
-        _mediaSource = mediaSource ?? throw new ArgumentNullException(nameof(mediaSource));
-        _translationCoordinator = translationCoordinator ?? throw new ArgumentNullException(nameof(translationCoordinator));
+        _automaticTranslationEnqueuer = automaticTranslationEnqueuer ?? throw new ArgumentNullException(nameof(automaticTranslationEnqueuer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -125,67 +119,14 @@ public sealed class TranslationLibraryEventSubscriber : BackgroundService
     {
         var configuration = Plugin.Instance?.Configuration
             ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
-        if (!LibraryTranslationScopeMatcher.IsAllowed(_libraryManager, configuration, itemId))
+        if (!configuration.TranslateWhenMediaAdded)
         {
-            _logger.LogInformation(
-                "Skipping automatic translation for item {ItemId}: it is outside the enabled directories for its library.",
-                itemId);
             return;
         }
 
-        var sourceLanguage = configuration.SourceLanguage;
-        var targetLanguage = configuration.TargetLanguage;
-        if (!TranslationSourceLanguageSelector.IsSupportedSelection(sourceLanguage))
-        {
-            throw new InvalidOperationException($"The configured source language '{sourceLanguage}' is not supported.");
-        }
-
-        var tracks = await _mediaSource.GetAudioTracksAsync(itemId, cancellationToken).ConfigureAwait(false);
-        foreach (var track in tracks)
-        {
-            if (TranslationLanguageMatcher.Matches(track.Language, targetLanguage))
-            {
-                _logger.LogInformation(
-                    "Skipping automatic translation for item {ItemId}: an audio track in {Language} already exists.",
-                    itemId,
-                    targetLanguage);
-                return;
-            }
-        }
-
-        if (TranslationSourceLanguageSelector.SelectTrack(tracks, sourceLanguage) is null)
-        {
-            _logger.LogInformation(
-                "Skipping automatic translation for item {ItemId}: no supported audio track for source language {Language} exists.",
-                itemId,
-                sourceLanguage);
-            return;
-        }
-
-        TranslationJob job;
-        try
-        {
-            job = await _translationCoordinator.EnqueueAsync(
-                new TranslationRequest(
-                    itemId,
-                    sourceLanguage,
-                    targetLanguage,
-                    TranslationTrigger.LibraryAdded,
-                    configuration.OriginalAudioVolumeDuringTranslationPercent),
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (InvalidOperationException exception)
-        {
-            _logger.LogInformation(
-                "Skipping automatic translation for item {ItemId}: {Reason}",
-                itemId,
-                exception.Message);
-            return;
-        }
-
-        _logger.LogInformation(
-            "Automatic translation job {JobId} enqueued for item {ItemId}.",
-            job.Id,
-            itemId);
+        await _automaticTranslationEnqueuer.EnqueueIfEligibleAsync(
+            itemId,
+            TranslationTrigger.LibraryAdded,
+            cancellationToken).ConfigureAwait(false);
     }
 }
