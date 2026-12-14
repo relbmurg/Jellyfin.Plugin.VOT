@@ -30,7 +30,7 @@
     <EmbeddedResource Include="Configuration\configPage.html" />
   </ItemGroup>
 
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SolutionDir)' != '' And !$(SolutionDir.Contains('*Undefined*'))">
     <Exec Command="xcopy &quot;$(TargetDir)&quot; &quot;$(SolutionDir)\.jellyfin\plugins\Jellyfin.Plugin.VOT\&quot; /S /I /Y" />
   </Target>
 

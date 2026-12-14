@@ -46,7 +46,9 @@ Jellyfin.Plugin.VOT/
 │   └── Media/
 ├── Infrastructure/
 │   ├── GoogleDrive/
-│   └── Persistence/
+│   ├── Media/
+│   ├── Persistence/
+│   └── Yandex/
 ├── Tasks/
 ├── Plugin.cs
 └── ServiceRegistrator.cs
