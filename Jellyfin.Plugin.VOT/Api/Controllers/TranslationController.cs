@@ -57,6 +57,7 @@ public sealed class TranslationController : ControllerBase
         var configuration = Plugin.Instance?.Configuration
             ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
         var libraries = _libraryManager.GetVirtualFolders()
+            .Where(LibraryTranslationScopeMatcher.IsSupportedLibrary)
             .Select(folder =>
             {
                 var scope = configuration.LibraryScopes?.FirstOrDefault(candidate =>

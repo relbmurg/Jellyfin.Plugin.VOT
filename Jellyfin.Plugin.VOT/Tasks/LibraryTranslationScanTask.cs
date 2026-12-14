@@ -22,7 +22,6 @@ public sealed class LibraryTranslationScanTask : IScheduledTask
     [
         BaseItemKind.Movie,
         BaseItemKind.Episode,
-        //BaseItemKind.MusicVideo,
         BaseItemKind.Video
     ];
 

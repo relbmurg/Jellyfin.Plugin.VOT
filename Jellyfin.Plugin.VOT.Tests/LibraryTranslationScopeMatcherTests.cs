@@ -65,6 +65,34 @@ public sealed class LibraryTranslationScopeMatcherTests
     }
 
     [Test]
+    public async Task IsAllowed_RejectsUnsupportedLibraryTypeEvenWhenDirectoryIsEnabled()
+    {
+        var root = CreateTemporaryDirectory();
+        var libraryId = Guid.NewGuid();
+        var (manager, itemId) = CreateManager(Path.Combine(root, "video.mkv"), libraryId, root, CollectionTypeOptions.music);
+        var configuration = CreateConfiguration(libraryId.ToString(), root);
+
+        await Assert.That(LibraryTranslationScopeMatcher.IsAllowed(manager, configuration, itemId)).IsFalse();
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Test]
+    public async Task IsSupportedLibrary_AcceptsMoviesTvShowsAndMixedLibraries()
+    {
+        foreach (var collectionType in new[]
+        {
+            CollectionTypeOptions.movies,
+            CollectionTypeOptions.tvshows,
+            CollectionTypeOptions.mixed
+        })
+        {
+            await Assert.That(LibraryTranslationScopeMatcher.IsSupportedLibrary(new VirtualFolderInfo { CollectionType = collectionType }))
+                .IsTrue();
+        }
+    }
+
+    [Test]
     public async Task IsAllowed_UsesLibrarySpecificScope()
     {
         var root = CreateTemporaryDirectory();
@@ -79,7 +107,11 @@ public sealed class LibraryTranslationScopeMatcherTests
         Directory.Delete(root, recursive: true);
     }
 
-    private static (ILibraryManager Manager, Guid ItemId) CreateManager(string itemPath, Guid libraryId, string libraryRoot)
+    private static (ILibraryManager Manager, Guid ItemId) CreateManager(
+        string itemPath,
+        Guid libraryId,
+        string libraryRoot,
+        CollectionTypeOptions collectionType = CollectionTypeOptions.movies)
     {
         var itemId = Guid.NewGuid();
         var item = Substitute.For<Movie>();
@@ -89,7 +121,8 @@ public sealed class LibraryTranslationScopeMatcherTests
         {
             ItemId = libraryId.ToString(),
             Name = "Test library",
-            Locations = [libraryRoot]
+            Locations = [libraryRoot],
+            CollectionType = collectionType
         };
 
         var manager = Substitute.For<ILibraryManager>();

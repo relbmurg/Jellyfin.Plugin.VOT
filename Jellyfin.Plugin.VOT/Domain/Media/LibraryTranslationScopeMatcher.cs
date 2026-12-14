@@ -39,6 +39,11 @@ public static class LibraryTranslationScopeMatcher
                 continue;
             }
 
+            if (!IsSupportedLibrary(folder))
+            {
+                return false;
+            }
+
             var scope = configuration.LibraryScopes?.FirstOrDefault(
                 candidate => string.Equals(candidate.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase));
             if (scope?.AllowedDirectories is null || scope.AllowedDirectories.Count == 0)
@@ -63,6 +68,19 @@ public static class LibraryTranslationScopeMatcher
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Determines whether a Jellyfin library contains movies or television episodes.
+    /// </summary>
+    /// <param name="folder">The library to check.</param>
+    /// <returns>True for movie, TV show, and mixed movie/TV libraries.</returns>
+    public static bool IsSupportedLibrary(VirtualFolderInfo folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return folder.CollectionType is CollectionTypeOptions.movies
+            or CollectionTypeOptions.tvshows
+            or CollectionTypeOptions.mixed;
     }
 
     private static bool ContainsItem(VirtualFolderInfo folder, BaseItem item)

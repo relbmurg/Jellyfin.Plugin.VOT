@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -59,8 +60,23 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
         try
         {
             await StopPollingAsync().ConfigureAwait(false);
-            await _vault.SaveCredentialsAsync(new GoogleOAuthCredentials(credentials.ClientId.Trim(), credentials.ClientSecret.Trim()), cancellationToken)
+            var recovered = await _vault.SaveCredentialsAsync(
+                    new GoogleOAuthCredentials(credentials.ClientId.Trim(), credentials.ClientSecret.Trim()),
+                    cancellationToken)
                 .ConfigureAwait(false);
+            if (recovered)
+            {
+                _logger.LogWarning("The Google OAuth store could not be decrypted with the current Jellyfin Data Protection key ring and was reset. Google Drive authorization must be renewed.");
+                SetStatus(new GoogleDeviceAuthorizationStatus(
+                    true,
+                    false,
+                    false,
+                    null,
+                    null,
+                    "Сохранённые данные OAuth не удалось расшифровать. Проверьте постоянное хранилище ключей Jellyfin; данные пересохранены, подключите Google Drive заново."));
+                return;
+            }
+
             var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false);
             SetStatus(new GoogleDeviceAuthorizationStatus(true, token is not null, false, null, null, "Данные OAuth сохранены."));
         }
@@ -143,17 +159,35 @@ public sealed class GoogleDriveOAuthService : IAsyncDisposable
     /// <returns>The authorization status.</returns>
     public async Task<GoogleDeviceAuthorizationStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
-        var credentials = await _vault.GetCredentialsAsync(cancellationToken).ConfigureAwait(false);
-        var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false);
-        lock (_statusLock)
+        try
         {
-            _status = _status with
+            var credentials = await _vault.GetCredentialsAsync(cancellationToken).ConfigureAwait(false);
+            var token = await _vault.GetTokenAsync(cancellationToken).ConfigureAwait(false);
+            lock (_statusLock)
             {
-                IsConfigured = credentials is not null,
-                IsAuthorized = token is not null,
-                ClientId = credentials?.ClientId
-            };
-            return _status;
+                _status = _status with
+                {
+                    IsConfigured = credentials is not null,
+                    IsAuthorized = token is not null,
+                    ClientId = credentials?.ClientId
+                };
+                return _status;
+            }
+        }
+        catch (CryptographicException exception)
+        {
+            _logger.LogWarning(exception, "The Google OAuth store cannot be decrypted with the current Jellyfin Data Protection key ring. Re-save the OAuth credentials and reconnect Google Drive.");
+            lock (_statusLock)
+            {
+                _status = new GoogleDeviceAuthorizationStatus(
+                    false,
+                    false,
+                    false,
+                    null,
+                    null,
+                    "Сохранённые данные OAuth недоступны: проверьте постоянное хранилище ключей Jellyfin, затем заново сохраните Client ID и Client Secret и подключите Google Drive.");
+                return _status;
+            }
         }
     }
 

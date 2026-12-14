@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -51,21 +52,34 @@ public sealed class GoogleOAuthVault : IDisposable
     }
 
     /// <summary>
-    /// Saves OAuth credentials while preserving any stored token.
+    /// Saves OAuth credentials while preserving any stored token. If the existing store cannot be
+    /// decrypted with the current Jellyfin key ring, replaces it and discards the inaccessible token.
     /// </summary>
     /// <param name="credentials">The credentials to save.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
-    public async Task SaveCredentialsAsync(GoogleOAuthCredentials credentials, CancellationToken cancellationToken)
+    /// <returns>True if the inaccessible store was replaced and Google authorization must be renewed.</returns>
+    public async Task<bool> SaveCredentialsAsync(GoogleOAuthCredentials credentials, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var data = await ReadAsync(cancellationToken).ConfigureAwait(false) ?? new VaultData(null, null);
+            VaultData data;
+            var keyUnavailable = false;
+            try
+            {
+                data = await ReadAsync(cancellationToken).ConfigureAwait(false) ?? new VaultData(null, null);
+            }
+            catch (CryptographicException)
+            {
+                data = new VaultData(null, null);
+                keyUnavailable = true;
+            }
+
             var matchingCredentials = data.Credentials == credentials;
             await WriteAsync(data with { Credentials = credentials, Token = matchingCredentials ? data.Token : null }, cancellationToken)
                 .ConfigureAwait(false);
+            return keyUnavailable;
         }
         finally
         {
