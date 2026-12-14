@@ -24,6 +24,21 @@
                         </select>
                         <div class="fieldDescription">Для выбранного языка используется дорожка по умолчанию или первая доступная. В автоматическом режиме выбирается поддерживаемая дорожка по умолчанию, иначе первая дорожка на поддерживаемом языке.</div>
                     </div>
+                    <h3>Автоматический перевод</h3>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input id="TranslateWhenMediaAdded" type="checkbox" />
+                            <span>Перевод при добавлении видео в библиотеку</span>
+                        </label>
+                        <div class="fieldDescription">Новые видео будут проверены после обновления их метаданных и добавлены в очередь, если проходят условия перевода.</div>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input id="AutomaticallyScanLibrary" type="checkbox" />
+                            <span>Автоматическое сканирование и перевод медиатеки</span>
+                        </label>
+                        <div class="fieldDescription">Периодическое задание раз в сутки проверяет видео во всей медиатеке и добавляет непереведённые в очередь. Учитываются только выбранные ниже каталоги; уже переведённые или неподходящие по языку видео пропускаются.</div>
+                    </div>
                     <h3>Библиотеки и разрешённые каталоги</h3>
                     <div id="LibraryTranslationScopes" class="inputContainer">
                         <div class="fieldDescription">Загрузка списка библиотек…</div>
@@ -315,6 +330,8 @@
                             Number.isFinite(config.OriginalAudioVolumeDuringTranslationPercent)
                                 ? Math.max(0, Math.min(100, config.OriginalAudioVolumeDuringTranslationPercent))
                                 : 20;
+                        document.querySelector('#TranslateWhenMediaAdded').checked = config.TranslateWhenMediaAdded !== false;
+                        document.querySelector('#AutomaticallyScanLibrary').checked = config.AutomaticallyScanLibrary === true;
                         Dashboard.hideLoadingMsg();
                         loadLibraryScopes();
                         loadGoogleStatus();
@@ -370,6 +387,8 @@
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
                     config.SourceLanguage = document.querySelector('#SourceLanguage').value;
+                    config.TranslateWhenMediaAdded = document.querySelector('#TranslateWhenMediaAdded').checked;
+                    config.AutomaticallyScanLibrary = document.querySelector('#AutomaticallyScanLibrary').checked;
                     var scopesByLibrary = {};
                     Array.prototype.forEach.call(document.querySelectorAll('#LibraryTranslationScopes input[type="checkbox"][data-library-id]'), function (checkbox) {
                         if (!checkbox.checked) {

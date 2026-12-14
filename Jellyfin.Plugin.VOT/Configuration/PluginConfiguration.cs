@@ -18,6 +18,7 @@ public class PluginConfiguration : BasePluginConfiguration
         SourceLanguage = TranslationLanguages.Automatic;
         OriginalAudioVolumeDuringTranslationPercent = 20;
         LibraryScopes = [];
+        TranslateWhenMediaAdded = true;
     }
 
     /// <summary>
@@ -40,4 +41,14 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     [SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Jellyfin configuration serialization requires a settable collection.")]
     public Collection<LibraryTranslationScope> LibraryScopes { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to enqueue eligible videos when added to a library.
+    /// </summary>
+    public bool TranslateWhenMediaAdded { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to periodically scan enabled library directories for untranslated videos.
+    /// </summary>
+    public bool AutomaticallyScanLibrary { get; set; }
 }
