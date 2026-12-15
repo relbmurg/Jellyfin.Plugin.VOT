@@ -26,7 +26,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <inheritdoc />
-    public override string Name => "VOT";
+    public override string Name => "Yandex VOT (Voice Over Translation)";
 
     /// <inheritdoc />
     public override Guid Id => Guid.Parse("48bf3eb8-9514-43f0-816d-af31e41ad03f");

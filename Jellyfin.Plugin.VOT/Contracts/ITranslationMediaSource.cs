@@ -17,7 +17,7 @@ public interface ITranslationMediaSource
     /// </summary>
     /// <param name="itemId">The identifier of the media library item.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>The audio tracks in the order reported by Jellyfin.</returns>
+    /// <returns>The audio tracks in Jellyfin's order, with indices scoped to the audio-track list.</returns>
     Task<IReadOnlyList<MediaAudioTrack>> GetAudioTracksAsync(Guid itemId, CancellationToken cancellationToken);
 
     /// <summary>
@@ -25,7 +25,7 @@ public interface ITranslationMediaSource
     /// </summary>
     /// <remarks>The caller owns and must dispose the returned stream.</remarks>
     /// <param name="itemId">The identifier of the media library item.</param>
-    /// <param name="trackIndex">The stream index of the audio track.</param>
+    /// <param name="trackIndex">The zero-based audio-track index returned by <see cref="GetAudioTracksAsync"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The lightweight video stream.</returns>
     Task<Stream> OpenLightweightVideoCopyAsync(Guid itemId, int trackIndex, CancellationToken cancellationToken);
@@ -34,7 +34,7 @@ public interface ITranslationMediaSource
     /// Mixes the translated audio with the selected original-audio track.
     /// </summary>
     /// <param name="itemId">The identifier of the media library item.</param>
-    /// <param name="trackIndex">The stream index of the original-audio track.</param>
+    /// <param name="trackIndex">The zero-based audio-track index returned by <see cref="GetAudioTracksAsync"/>.</param>
     /// <param name="translatedAudio">The translated-audio stream.</param>
     /// <param name="originalVolumeDuringTranslationPercent">The original-audio volume percentage while translated speech is active.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

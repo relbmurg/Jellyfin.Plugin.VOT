@@ -56,9 +56,11 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
             ? TimeSpan.FromTicks(item.RunTimeTicks.Value)
             : (TimeSpan?)null;
 
-        IReadOnlyList<MediaAudioTrack> tracks = item.GetMediaStreams()
+        var audioStreams = item.GetMediaStreams()
             .Where(stream => stream.Type == MediaStreamType.Audio)
-            .Select(stream => new MediaAudioTrack(stream.Index, stream.Language, stream.IsDefault, mediaDuration))
+            .ToArray();
+        IReadOnlyList<MediaAudioTrack> tracks = audioStreams
+            .Select((stream, index) => new MediaAudioTrack(index, stream.Language, stream.IsDefault, mediaDuration))
             .ToArray();
         return Task.FromResult(tracks);
     }
@@ -68,12 +70,10 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     {
         cancellationToken.ThrowIfCancellationRequested();
         var item = _libraryManager.GetItemById(itemId) ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
-        var audioTrack = item.GetMediaStreams()
-            .FirstOrDefault(stream => stream.Type == MediaStreamType.Audio && stream.Index == trackIndex);
-        if (audioTrack is null)
-        {
-            throw new ArgumentOutOfRangeException(nameof(trackIndex), trackIndex, "The requested audio track was not found for this item.");
-        }
+        var audioStreams = item.GetMediaStreams()
+            .Where(stream => stream.Type == MediaStreamType.Audio)
+            .ToArray();
+        var (audioTrack, inputAudioIndex) = ResolveAudioTrack(audioStreams, trackIndex);
 
         var inputPath = audioTrack.IsExternal ? audioTrack.Path : item.Path;
         if (string.IsNullOrWhiteSpace(inputPath) || !Path.IsPathFullyQualified(inputPath) || !File.Exists(inputPath))
@@ -88,11 +88,11 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
         var duration = TimeSpan.FromTicks(item.RunTimeTicks.Value);
         var outputPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-{Guid.NewGuid():N}.mp4");
-        _logger.LogInformation("Creating lightweight MP4 for item {ItemId}, audio track {TrackIndex}, duration {Duration}.", itemId, trackIndex, duration);
+        _logger.LogInformation("Creating lightweight MP4 for item {ItemId}, audio track {TrackIndex}, duration {Duration}.", itemId, inputAudioIndex, duration);
         var prepared = false;
         try
         {
-            await CreateLightweightVideoAsync(inputPath, trackIndex, audioTrack.IsExternal, duration, outputPath, cancellationToken)
+            await CreateLightweightVideoAsync(inputPath, inputAudioIndex, duration, outputPath, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -104,7 +104,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
                 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
             prepared = true;
-            _logger.LogInformation("Lightweight MP4 created for item {ItemId}, audio track {TrackIndex}.", itemId, trackIndex);
+            _logger.LogInformation("Lightweight MP4 created for item {ItemId}, audio track {TrackIndex}.", itemId, inputAudioIndex);
             return audioStream;
         }
         finally
@@ -141,12 +141,10 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         cancellationToken.ThrowIfCancellationRequested();
         var item = _libraryManager.GetItemById(itemId)
             ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
-        var audioTrack = item.GetMediaStreams()
-            .FirstOrDefault(stream => stream.Type == MediaStreamType.Audio && stream.Index == trackIndex);
-        if (audioTrack is null)
-        {
-            throw new ArgumentOutOfRangeException(nameof(trackIndex), trackIndex, "The requested audio track was not found for this item.");
-        }
+        var audioStreams = item.GetMediaStreams()
+            .Where(stream => stream.Type == MediaStreamType.Audio)
+            .ToArray();
+        var (audioTrack, inputAudioIndex) = ResolveAudioTrack(audioStreams, trackIndex);
 
         var inputPath = audioTrack.IsExternal ? audioTrack.Path : item.Path;
         if (string.IsNullOrWhiteSpace(inputPath) || !Path.IsPathFullyQualified(inputPath) || !File.Exists(inputPath))
@@ -171,8 +169,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
             _logger.LogInformation("Detected {IntervalCount} translated speech intervals for item {ItemId}.", speechIntervals.Count, itemId);
             await MixAudioAsync(
                     inputPath,
-                    trackIndex,
-                    audioTrack.IsExternal,
+                    inputAudioIndex,
                     translatedPath,
                     outputPath,
                     duration,
@@ -209,8 +206,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
     private async Task CreateLightweightVideoAsync(
         string inputPath,
-        int trackIndex,
-        bool isExternal,
+        int inputAudioIndex,
         TimeSpan duration,
         string outputPath,
         CancellationToken cancellationToken)
@@ -235,7 +231,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         startInfo.ArgumentList.Add("-map");
         startInfo.ArgumentList.Add("0:v:0");
         startInfo.ArgumentList.Add("-map");
-        startInfo.ArgumentList.Add(isExternal ? "1:a:0" : $"1:{trackIndex}");
+        startInfo.ArgumentList.Add($"1:a:{inputAudioIndex}");
         startInfo.ArgumentList.Add("-t");
         startInfo.ArgumentList.Add(duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("-c:v");
@@ -465,8 +461,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
 
     private async Task MixAudioAsync(
         string inputPath,
-        int trackIndex,
-        bool isExternal,
+        int inputAudioIndex,
         string translatedPath,
         string outputPath,
         TimeSpan duration,
@@ -479,7 +474,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         {
             await File.WriteAllTextAsync(
                     filterPath,
-                    BuildMixFilter(trackIndex, isExternal, speechIntervals, originalVolumeDuringTranslationPercent),
+                    BuildMixFilter(inputAudioIndex, speechIntervals, originalVolumeDuringTranslationPercent),
                     cancellationToken)
                 .ConfigureAwait(false);
 
@@ -555,12 +550,11 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     }
 
     private static string BuildMixFilter(
-        int trackIndex,
-        bool isExternal,
+        int inputAudioIndex,
         IReadOnlyList<(double Start, double End)> speechIntervals,
         int originalVolumeDuringTranslationPercent)
     {
-        var originalInput = isExternal ? "0:a:0" : $"0:{trackIndex}";
+        var originalInput = $"0:a:{inputAudioIndex}";
         var duckingVolume = (originalVolumeDuringTranslationPercent / 100d).ToString("0.###", CultureInfo.InvariantCulture);
         var volumeCommands = new List<string>(speechIntervals.Count * 4);
         var lastEnd = double.NegativeInfinity;
@@ -601,5 +595,19 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         return $"[{originalInput}]asetpts=PTS-STARTPTS,{commandFilter}aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000,volume@duck=1:eval=frame[orig];" +
                "[1:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000[voice];" +
                "[orig][voice]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]";
+    }
+
+    private static (MediaStream Track, int InputAudioIndex) ResolveAudioTrack(IReadOnlyList<MediaStream> audioStreams, int trackIndex)
+    {
+        if ((uint)trackIndex >= (uint)audioStreams.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(trackIndex), trackIndex, "The requested audio track was not found for this item.");
+        }
+
+        var audioTrack = audioStreams[trackIndex];
+        var inputAudioIndex = audioTrack.IsExternal
+            ? 0
+            : audioStreams.Take(trackIndex).Count(stream => !stream.IsExternal);
+        return (audioTrack, inputAudioIndex);
     }
 }

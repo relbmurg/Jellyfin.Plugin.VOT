@@ -19,7 +19,7 @@ public sealed class TranslationManagementPageTests
         var settingsPage = pages[0];
         var managementPage = pages.Single(candidate => candidate.Name == "VOT - Переводы");
 
-        await Assert.That(settingsPage.Name).IsEqualTo("VOT");
+        await Assert.That(settingsPage.Name).IsEqualTo("Yandex VOT (Voice Over Translation)");
         await Assert.That(settingsPage.EnableInMainMenu).IsTrue();
         await Assert.That(settingsPage.DisplayName).IsEqualTo("VOT. Настройки");
         await Assert.That(managementPage.EnableInMainMenu).IsTrue();
