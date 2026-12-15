@@ -49,9 +49,9 @@ public sealed class TranslationCandidateQuery
     }
 
     /// <summary>
-    /// Gets a page of eligible movies or episodes.
+    /// Gets a page of eligible movies and/or episodes.
     /// </summary>
-    /// <param name="type">The catalog type, Movie or Episode.</param>
+    /// <param name="type">The catalog type, Movie, Episode, or All.</param>
     /// <param name="libraryId">An optional Jellyfin library identifier.</param>
     /// <param name="search">An optional title or series-name filter.</param>
     /// <param name="page">The one-based page number.</param>
@@ -71,7 +71,8 @@ public sealed class TranslationCandidateQuery
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         ArgumentNullException.ThrowIfNull(configuration);
         if ((!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(type, "All", StringComparison.OrdinalIgnoreCase))
             || page < 1
             || pageSize is < 1 or > 100)
         {
@@ -184,9 +185,11 @@ public sealed class TranslationCandidateQuery
 
     private static bool MatchesType(BaseItem item, string type)
     {
-        return string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
-            ? item is Movie
-            : item is Episode;
+        return string.Equals(type, "All", StringComparison.OrdinalIgnoreCase)
+            ? item is Movie or Episode
+            : string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+                ? item is Movie
+                : item is Episode;
     }
 
     private static bool MatchesSearch(BaseItem item, string? search)

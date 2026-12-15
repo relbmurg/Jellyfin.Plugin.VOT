@@ -37,12 +37,17 @@ public sealed class TranslationCandidateQueryTests
 
         var moviePage = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
         var episodePage = await query.GetCandidatesAsync("Episode", null, "Series", 1, 1, configuration, CancellationToken.None);
+        var combinedPage = await query.GetCandidatesAsync("All", null, null, 1, 2, configuration, CancellationToken.None);
+        var combinedLastPage = await query.GetCandidatesAsync("All", null, null, 2, 2, configuration, CancellationToken.None);
 
         await Assert.That(moviePage.Items.Select(candidate => candidate.Name).ToArray()).IsEquivalentTo(["Zulu"]);
         await Assert.That(episodePage.TotalCount).IsEqualTo(2);
         await Assert.That(episodePage.Items.Single().EpisodeNumber).IsEqualTo(1);
         await Assert.That(moviePage.Items.Single().SourceLanguage).IsEqualTo("en");
-        await Assert.That(coordinator.ReceivedCalls().Count()).IsEqualTo(2);
+        await Assert.That(combinedPage.TotalCount).IsEqualTo(3);
+        await Assert.That(combinedPage.Items.Select(candidate => candidate.MediaType).ToArray()).IsEquivalentTo(["Movie", "Episode"]);
+        await Assert.That(combinedLastPage.Items.Single().EpisodeNumber).IsEqualTo(2);
+        await Assert.That(coordinator.ReceivedCalls().Count()).IsEqualTo(4);
     }
 
     [Test]

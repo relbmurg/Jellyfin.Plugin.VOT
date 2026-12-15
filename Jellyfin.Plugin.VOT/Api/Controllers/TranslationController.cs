@@ -55,9 +55,9 @@ public sealed class TranslationController : ControllerBase
     }
 
     /// <summary>
-    /// Gets eligible movies or episodes with their current translation state.
+    /// Gets eligible movies and/or episodes with their current translation state.
     /// </summary>
-    /// <param name="type">The catalog item type, Movie or Episode.</param>
+    /// <param name="type">The catalog item type, Movie, Episode, or All.</param>
     /// <param name="libraryId">An optional Jellyfin library identifier.</param>
     /// <param name="search">An optional title or series-name filter.</param>
     /// <param name="page">The one-based page number.</param>
@@ -74,9 +74,10 @@ public sealed class TranslationController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "All", StringComparison.OrdinalIgnoreCase))
         {
-            return BadRequest(new { message = "The media type must be Movie or Episode." });
+            return BadRequest(new { message = "The media type must be Movie, Episode, or All." });
         }
 
         if (page < 1 || pageSize is < 1 or > 100)

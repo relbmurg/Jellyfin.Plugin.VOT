@@ -18,7 +18,7 @@
                 </div>
 
                 <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="CandidateSearch">Название или сериал</label>
+                    <label class="inputLabel inputLabelUnfocused" for="CandidateSearch">Название</label>
                     <input id="CandidateSearch" type="search" is="emby-input" />
                 </div>
                 <button id="ApplyCandidateFilters" is="emby-button" type="button" class="raised emby-button">
@@ -29,39 +29,33 @@
                 </button>
                 <span id="CandidatePageStatus" role="status" aria-live="polite"></span>
 
-                <h2>Фильмы</h2>
-                <p id="MovieStatus" role="status" aria-live="polite"></p>
-                <div id="MovieCandidates"></div>
-                <button id="MoviePrevious" is="emby-button" type="button" class="raised emby-button">
-                    <span>Назад</span>
-                </button><span id="MoviePageLabel"></span>
-                <button id="MovieNext" is="emby-button" type="button" class="raised emby-button">
-                    <span>Далее</span>
-                </button>
+                <h2>Список переводов</h2>
+                <p id="CandidateStatus" role="status" aria-live="polite"></p>
+                <div id="Candidates" style="width: 100%; overflow-x: auto"></div>
+                <div id="CandidatesPager" style="display: none">
+                    <button id="CandidatesPrevious" is="emby-button" type="button" class="raised emby-button">
+                        <span>Назад</span>
+                    </button><span id="CandidatesPageLabel"></span>
+                    <button id="CandidatesNext" is="emby-button" type="button" class="raised emby-button">
+                        <span>Далее</span>
+                    </button>
+                </div>
 
-                <h2>Эпизоды</h2>
-                <p id="EpisodeStatus" role="status" aria-live="polite"></p>
-                <div id="EpisodeCandidates"></div>
-                <button id="EpisodePrevious" is="emby-button" type="button" class="raised emby-button">
-                    <span>Назад</span>
-                </button><span id="EpisodePageLabel"></span>
-                <button id="EpisodeNext" is="emby-button" type="button" class="raised emby-button">
-                    <span>Далее</span>
-                </button>
+                <div id="BulkActionBar" style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap">
+                    <div id="BulkActions" aria-live="polite" style="display: flex; align-items: center; gap: 0.5em"></div>
+                    <button id="ClearSelection" is="emby-button" type="button" class="raised emby-button" style="display: none">
+                        <span>Снять выделение</span>
+                    </button>
+                </div>
             </div>
         </div>
         <script type="text/javascript">
             // @ts-nocheck
             var VotManagement = {
                 pageSize: 50,
-                pages: {
-                    Movie: 1,
-                    Episode: 1
-                },
-                totals: {
-                    Movie: 0,
-                    Episode: 0
-                },
+                page: 1,
+                total: 0,
+                selected: Object.create(null),
                 timer: null,
                 loading: false,
                 visible: false
@@ -77,9 +71,9 @@
                 });
             }
 
-            function candidatesApi(type, page) {
+            function candidatesApi(page) {
                 var query = new URLSearchParams({
-                    type: type,
+                    type: 'All',
                     libraryId: document.querySelector('#CandidateLibrary').value,
                     search: document.querySelector('#CandidateSearch').value.trim(),
                     page: String(page),
@@ -89,9 +83,14 @@
                 return api('GET', 'Candidates?' + query.toString());
             }
 
+            function hasSelection() {
+                return Object.keys(VotManagement.selected).length > 0;
+            }
+
             function actionFor(candidate) {
                 if (candidate.State === 'Queued' || candidate.State === 'Processing') {
                     return {
+                        key: 'cancel',
                         label: 'Отменить',
                         path: 'Jobs/' + encodeURIComponent(candidate.JobId) + '/Cancel',
                         method: 'POST'
@@ -100,6 +99,7 @@
 
                 if (candidate.State === 'Failed') {
                     return {
+                        key: 'retry',
                         label: 'Повторить',
                         path: 'Jobs/' + encodeURIComponent(candidate.JobId) + '/Retry',
                         method: 'POST'
@@ -107,42 +107,125 @@
                 }
 
                 return {
-                    label: candidate.State === 'Cancelled' ? 'Перевести повторно' : 'Перевести',
+                    key: 'enqueue',
+                    label: 'Перевести',
                     path: 'Items/' + encodeURIComponent(candidate.ItemId) + '/Jobs',
                     method: 'POST'
                 };
             }
 
-            function updatePaging(type) {
-                var pages = Math.max(1, Math.ceil(VotManagement.totals[type] / VotManagement.pageSize));
+            function renderBulkActions() {
+                var box = document.querySelector('#BulkActions');
+                var groups = {};
 
-                document.querySelector('#' + type + 'PageLabel').textContent = 'Страница ' + VotManagement.pages[type] + ' из ' + pages;
-                document.querySelector('#' + type + 'Previous').disabled = VotManagement.pages[type] <= 1;
-                document.querySelector('#' + type + 'Next').disabled = VotManagement.pages[type] >= pages;
-            }
-
-            function render(type, result) {
-                var box = document.querySelector('#' + type + 'Candidates');
-                var status = document.querySelector('#' + type + 'Status');
+                Object.keys(VotManagement.selected).forEach(function (itemId) {
+                    var candidate = VotManagement.selected[itemId];
+                    var action = actionFor(candidate);
+                    groups[action.key] = groups[action.key] || { action: action, candidates: [] };
+                    groups[action.key].candidates.push(candidate);
+                });
 
                 box.replaceChildren();
-                VotManagement.totals[type] = result.TotalCount;
+                Object.keys(groups).forEach(function (key) {
+                    var group = groups[key];
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.textContent = group.action.label + ' (' + group.candidates.length + ')';
+                    button.addEventListener('click', function () {
+                        runBulkAction(group.action, group.candidates);
+                    });
+                    box.appendChild(button);
+                });
+
+                document.querySelector('#ClearSelection').style.display = hasSelection() ? '' : 'none';
+            }
+
+            function runBulkAction(action, candidates) {
+                Array.prototype.forEach.call(document.querySelectorAll('#BulkActions button'), function (button) {
+                    button.disabled = true;
+                });
+                document.querySelector('#CandidatePageStatus').textContent = action.label + '…';
+
+                Promise.all(candidates.map(function (candidate) {
+                    var candidateAction = actionFor(candidate);
+                    return api(candidateAction.method, candidateAction.path)
+                        .then(function () {
+                            return { candidate: candidate, succeeded: true };
+                        }, function (error) {
+                            return { candidate: candidate, succeeded: false, error: error };
+                        });
+                })).then(function (results) {
+                    var failures = results.filter(function (result) { return !result.succeeded; });
+                    results.filter(function (result) { return result.succeeded; }).forEach(function (result) {
+                        delete VotManagement.selected[result.candidate.ItemId];
+                        Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                            if (checkbox.dataset.itemId === result.candidate.ItemId) {
+                                checkbox.checked = false;
+                            }
+                        });
+                    });
+                    renderBulkActions();
+
+                    if (failures.length) {
+                        var unauthorized = failures.some(function (result) {
+                            var error = result.error;
+                            var code = error && (error.status || (error.response && error.response.status));
+                            return code === 401 || code === 403;
+                        });
+                        document.querySelector('#CandidatePageStatus').textContent =
+                            'Выполнено: ' + (results.length - failures.length) + ', ошибок: ' + failures.length + '. '
+                            + (unauthorized
+                                ? 'Действие доступно только администраторам.'
+                                : 'Проверьте подключение Google Drive и актуальность выбранного каталога.');
+                        return;
+                    }
+
+                    document.querySelector('#CandidatePageStatus').textContent = '';
+                    loadCandidates();
+                });
+            }
+
+            function updatePaging() {
+                var pages = Math.max(1, Math.ceil(VotManagement.total / VotManagement.pageSize));
+
+                document.querySelector('#CandidatesPager').style.display = pages > 1 ? '' : 'none';
+                document.querySelector('#CandidatesPageLabel').textContent = 'Страница ' + VotManagement.page + ' из ' + pages;
+                document.querySelector('#CandidatesPrevious').disabled = VotManagement.page <= 1;
+                document.querySelector('#CandidatesNext').disabled = VotManagement.page >= pages;
+            }
+
+            function render(result) {
+                var box = document.querySelector('#Candidates');
+                var status = document.querySelector('#CandidateStatus');
+
+                box.replaceChildren();
+                VotManagement.total = result.TotalCount;
                 status.textContent = result.IsPartial
                     ? (result.Warnings || []).join(' ')
                     : (result.TotalCount ? '' : 'Подходящих элементов не найдено.');
 
                 if (!result.Items.length) {
-                    updatePaging(type);
+                    updatePaging();
                     return;
                 }
 
                 var table = document.createElement('table');
-                table.className = 'tbl jobs';
+                table.className = 'tbl jobs vot-candidates-table';
+                table.style.width = '100%';
+                table.style.minWidth = '42rem';
+                table.style.border = '1px solid rgba(127, 127, 127, 0.6)';
+                table.style.borderCollapse = 'collapse';
 
                 var header = table.createTHead().insertRow();
-                ['Название', 'Библиотека', 'Языки', 'Состояние', 'Действие'].forEach(function (name) {
+                ['', 'Название', 'Библиотека', 'Языки', 'Состояние'].forEach(function (name) {
                     var cell = document.createElement('th');
                     cell.textContent = name;
+                    cell.style.padding = '0.75em 1em';
+                    cell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
+                    cell.style.textAlign = 'left';
+                    cell.style.backgroundColor = 'rgba(127, 127, 127, 0.24)';
+                    cell.style.fontWeight = '700';
                     header.appendChild(cell);
                 });
 
@@ -150,21 +233,48 @@
 
                 result.Items.forEach(function (candidate) {
                     var row = body.insertRow();
-                    var title = candidate.Name;
+                    var selectionCell = row.insertCell();
+                    selectionCell.style.padding = '0.75em 1em';
+                    selectionCell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
+                    selectionCell.style.textAlign = 'left';
+                    var selectionLabel = document.createElement('label');
+                    var checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.dataset.itemId = candidate.ItemId;
+                    checkbox.setAttribute('aria-label', 'Выбрать: ' + candidate.Name);
+                    checkbox.checked = Boolean(VotManagement.selected[candidate.ItemId]);
+                    checkbox.disabled = VotManagement.loading;
+                    checkbox.addEventListener('change', function () {
+                        if (checkbox.checked) {
+                            VotManagement.selected[candidate.ItemId] = candidate;
+                        } else {
+                            delete VotManagement.selected[candidate.ItemId];
+                        }
+                        renderBulkActions();
+                    });
+                    selectionLabel.appendChild(checkbox);
+                    selectionCell.appendChild(selectionLabel);
 
-                    if (type === 'Episode') {
+                    var title = candidate.Name;
+                    if (candidate.MediaType === 'Episode') {
                         title = (candidate.SeriesName || 'Сериал')
                             + (candidate.SeasonNumber == null ? '' : ' · сезон ' + candidate.SeasonNumber)
                             + (candidate.EpisodeNumber == null ? '' : ', серия ' + candidate.EpisodeNumber)
                             + ': ' + title;
                     }
 
-                    row.insertCell().textContent = title;
-                    row.insertCell().textContent = candidate.LibraryName;
-                    row.insertCell().textContent =
-                        candidate.SourceLanguage + ' → ' + candidate.TargetLanguage;
+                    [title, candidate.LibraryName, candidate.SourceLanguage + ' → ' + candidate.TargetLanguage].forEach(function (text) {
+                        var cell = row.insertCell();
+                        cell.textContent = text;
+                        cell.style.padding = '0.75em 1em';
+                        cell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
+                        cell.style.textAlign = 'left';
+                    });
 
                     var state = row.insertCell();
+                    state.style.padding = '0.75em 1em';
+                    state.style.border = '1px solid rgba(127, 127, 127, 0.45)';
+                    state.style.textAlign = 'left';
                     state.textContent = ({
                         Available: 'Доступно',
                         Queued: 'В очереди',
@@ -172,72 +282,50 @@
                         Failed: 'Ошибка',
                         Cancelled: 'Отменено'
                     })[candidate.State] || candidate.State;
-
                     if (candidate.FailureReason) {
                         state.title = candidate.FailureReason;
                     }
-
-                    var action = actionFor(candidate);
-                    var button = document.createElement('button');
-                    button.type = 'button';
-                    button.className = 'raised emby-button';
-                    button.textContent = action.label;
-
-                    button.addEventListener('click', function () {
-                        button.disabled = true;
-                        status.textContent = action.label + '…';
-
-                        api(action.method, action.path)
-                            .then(loadCandidates)
-                            .catch(function (error) {
-                                button.disabled = false;
-                                var code = error && (error.status || (error.response && error.response.status));
-
-                                status.textContent = code === 401 || code === 403
-                                    ? 'Действие доступно только администраторам.'
-                                    : 'Не удалось выполнить действие. Проверьте подключение Google Drive и актуальность выбранного каталога.';
-                            });
-                    });
-
-                    row.insertCell().appendChild(button);
                 });
 
                 box.appendChild(table);
-                updatePaging(type);
-            }
-
-            function loadType(type) {
-                return candidatesApi(type, VotManagement.pages[type])
-                    .then(function (result) {
-                        render(type, result);
-                    })
-                    .catch(function (error) {
-                        var code = error && (error.status || (error.response && error.response.status));
-
-                        document.querySelector('#' + type + 'Status').textContent =
-                            code === 401 || code === 403
-                                ? 'Доступ к списку разрешён только администраторам.'
-                                : 'Не удалось загрузить список. Проверьте доступ к API и настройки каталога.';
-                        document.querySelector('#' + type + 'Candidates').replaceChildren();
-                    });
+                updatePaging();
+                renderBulkActions();
             }
 
             function loadCandidates() {
+                if (hasSelection()) {
+                    document.querySelector('#CandidatePageStatus').textContent = 'Список не обновлён: сначала снимите выделение.';
+                    return Promise.resolve();
+                }
+
                 if (VotManagement.loading) {
                     return Promise.resolve();
                 }
 
                 VotManagement.loading = true;
-                document.querySelector('#CandidatePageStatus').textContent = 'Обновление списков…';
-
-                return Promise.all([
-                    loadType('Movie'),
-                    loadType('Episode')
-                ]).then(function () {
-                    document.querySelector('#CandidatePageStatus').textContent = '';
-                }).finally(function () {
-                    VotManagement.loading = false;
+                Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                    checkbox.disabled = true;
                 });
+                document.querySelector('#CandidatePageStatus').textContent = 'Обновление списка…';
+
+                return candidatesApi(VotManagement.page)
+                    .then(function (result) {
+                        render(result);
+                        document.querySelector('#CandidatePageStatus').textContent = '';
+                    })
+                    .catch(function (error) {
+                        var code = error && (error.status || (error.response && error.response.status));
+                        document.querySelector('#CandidatePageStatus').textContent = code === 401 || code === 403
+                            ? 'Доступ к списку разрешён только администраторам.'
+                            : 'Не удалось загрузить список. Проверьте доступ к API и настройки каталога.';
+                        document.querySelector('#Candidates').replaceChildren();
+                    })
+                    .finally(function () {
+                        VotManagement.loading = false;
+                        Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                            checkbox.disabled = false;
+                        });
+                    });
             }
 
             function loadLibraries() {
@@ -267,8 +355,12 @@
             }
 
             function applyFilters() {
-                VotManagement.pages.Movie = 1;
-                VotManagement.pages.Episode = 1;
+                if (hasSelection()) {
+                    document.querySelector('#CandidatePageStatus').textContent = 'Чтобы изменить фильтры, сначала снимите выделение.';
+                    return;
+                }
+
+                VotManagement.page = 1;
                 loadCandidates();
             }
 
@@ -309,20 +401,31 @@
                         applyFilters();
                     }
                 });
+            document.querySelector('#ClearSelection')
+                .addEventListener('click', function () {
+                    VotManagement.selected = Object.create(null);
+                    renderBulkActions();
+                    loadCandidates();
+                });
 
-            ['Movie', 'Episode'].forEach(function (type) {
-                document.querySelector('#' + type + 'Previous')
-                    .addEventListener('click', function () {
-                        VotManagement.pages[type] = Math.max(1, VotManagement.pages[type] - 1);
-                        loadType(type);
-                    });
-
-                document.querySelector('#' + type + 'Next')
-                    .addEventListener('click', function () {
-                        VotManagement.pages[type] += 1;
-                        loadType(type);
-                    });
-            });
+            document.querySelector('#CandidatesPrevious')
+                .addEventListener('click', function () {
+                    if (hasSelection()) {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Чтобы перейти на другую страницу, сначала снимите выделение.';
+                        return;
+                    }
+                    VotManagement.page = Math.max(1, VotManagement.page - 1);
+                    loadCandidates();
+                });
+            document.querySelector('#CandidatesNext')
+                .addEventListener('click', function () {
+                    if (hasSelection()) {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Чтобы перейти на другую страницу, сначала снимите выделение.';
+                        return;
+                    }
+                    VotManagement.page += 1;
+                    loadCandidates();
+                });
         </script>
     </div>
 </body>

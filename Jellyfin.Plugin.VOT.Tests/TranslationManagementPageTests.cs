@@ -36,11 +36,33 @@ public sealed class TranslationManagementPageTests
         using var reader = new StreamReader(stream);
         var page = await reader.ReadToEndAsync();
 
+        await Assert.That(page.Contains("type: 'All'", StringComparison.Ordinal)).IsTrue();
+        var bodyStart = page.IndexOf("<body>", StringComparison.Ordinal);
+        await Assert.That(bodyStart).IsGreaterThanOrEqualTo(0);
+        var body = page[bodyStart..];
+        await Assert.That(body.Contains("<h2>Список переводов</h2>", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("id=\"Candidates\" style=\"width: 100%; overflow-x: auto\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("table.style.width = '100%'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("cell.style.backgroundColor = 'rgba(127, 127, 127, 0.24)'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("candidate.State === 'Queued' || candidate.State === 'Processing'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("label: 'Отменить'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("candidate.State === 'Failed'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("label: 'Повторить'", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(page.Contains("candidate.State === 'Cancelled' ? 'Перевести повторно' : 'Перевести'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("label: 'Перевести'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("hasSelection()", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("if (hasSelection())", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("checkbox.type = 'checkbox'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("checkbox.className = 'emby-checkbox'", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(page.Contains("selectionLabel.appendChild(checkbox)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("style=\"display: none\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("id=\"BulkActionBar\" style=\"display: flex;", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.IndexOf("id=\"BulkActions\"", StringComparison.Ordinal)).IsLessThan(page.IndexOf("id=\"ClearSelection\"", StringComparison.Ordinal));
+        await Assert.That(page.Contains("id=\"CandidatesPager\" style=\"display: none\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("#CandidatesPager').style.display = pages > 1 ? '' : 'none'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("style.display = hasSelection() ? '' : 'none'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("MovieCandidates", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(page.Contains("EpisodeCandidates", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(page.Contains("row.insertCell().appendChild(button)", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("addEventListener('pagehide'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("clearInterval(VotManagement.timer)", StringComparison.Ordinal)).IsTrue();
     }
