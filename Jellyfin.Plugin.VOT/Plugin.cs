@@ -44,7 +44,18 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             new PluginPageInfo
             {
                 Name = Name,
+                DisplayName = "VOT. Настройки",
+                EnableInMainMenu = true,
+                MenuIcon = "settings",
                 EmbeddedResourcePath = string.Format(CultureInfo.InvariantCulture, "{0}.Configuration.configPage.html", GetType().Namespace)
+            },
+            new PluginPageInfo
+            {
+                Name = "VOT - Переводы",
+                DisplayName = "VOT. Переводы",
+                EnableInMainMenu = true,
+                MenuIcon = "translate",
+                EmbeddedResourcePath = string.Format(CultureInfo.InvariantCulture, "{0}.Configuration.translationManagementPage.html", GetType().Namespace)
             }
         ];
     }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Api.Contracts;
+using Jellyfin.Plugin.VOT.Application;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
@@ -22,16 +23,22 @@ namespace Jellyfin.Plugin.VOT.Api.Controllers;
 public sealed class TranslationController : ControllerBase
 {
     private readonly ITranslationCoordinator _translationCoordinator;
+    private readonly TranslationCandidateQuery _candidateQuery;
     private readonly ILibraryManager _libraryManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslationController"/> class.
     /// </summary>
     /// <param name="translationCoordinator">Coordinates translation jobs.</param>
+    /// <param name="candidateQuery">Queries eligible translation candidates.</param>
     /// <param name="libraryManager">Provides access to media library items.</param>
-    public TranslationController(ITranslationCoordinator translationCoordinator, ILibraryManager libraryManager)
+    public TranslationController(
+        ITranslationCoordinator translationCoordinator,
+        TranslationCandidateQuery candidateQuery,
+        ILibraryManager libraryManager)
     {
         _translationCoordinator = translationCoordinator ?? throw new ArgumentNullException(nameof(translationCoordinator));
+        _candidateQuery = candidateQuery ?? throw new ArgumentNullException(nameof(candidateQuery));
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
     }
 
@@ -45,6 +52,49 @@ public sealed class TranslationController : ControllerBase
     {
         var jobs = await _translationCoordinator.GetCurrentJobsAsync(cancellationToken).ConfigureAwait(false);
         return Ok(jobs.Select(ToSummary).ToArray());
+    }
+
+    /// <summary>
+    /// Gets eligible movies or episodes with their current translation state.
+    /// </summary>
+    /// <param name="type">The catalog item type, Movie or Episode.</param>
+    /// <param name="libraryId">An optional Jellyfin library identifier.</param>
+    /// <param name="search">An optional title or series-name filter.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The number of items per page.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A page of eligible translation candidates.</returns>
+    [HttpGet("Candidates")]
+    public async Task<ActionResult<TranslationCandidatesPage>> GetCandidates(
+        string type,
+        string? libraryId,
+        string? search,
+        int page = 1,
+        int pageSize = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "The media type must be Movie or Episode." });
+        }
+
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            return BadRequest(new { message = "Page must be positive and page size must be between 1 and 100." });
+        }
+
+        var configuration = Plugin.Instance?.Configuration
+            ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+        var result = await _candidateQuery.GetCandidatesAsync(
+            type,
+            libraryId,
+            search,
+            page,
+            pageSize,
+            configuration,
+            cancellationToken).ConfigureAwait(false);
+        return Ok(result);
     }
 
     /// <summary>

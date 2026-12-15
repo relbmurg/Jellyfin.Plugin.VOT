@@ -27,10 +27,24 @@ public static class LibraryTranslationScopeMatcher
         ArgumentNullException.ThrowIfNull(configuration);
 
         var item = libraryManager.GetItemById(itemId);
-        if (item is null)
-        {
-            return false;
-        }
+        return item is not null && GetAllowedLibrary(libraryManager, configuration, item) is not null;
+    }
+
+    /// <summary>
+    /// Gets the supported library whose configured directory contains an item.
+    /// </summary>
+    /// <param name="libraryManager">Provides library and item data.</param>
+    /// <param name="configuration">Contains the per-library directory scopes.</param>
+    /// <param name="item">The media item to match.</param>
+    /// <returns>The matching library, or null when the item is outside enabled directories.</returns>
+    public static VirtualFolderInfo? GetAllowedLibrary(
+        ILibraryManager libraryManager,
+        PluginConfiguration configuration,
+        BaseItem item)
+    {
+        ArgumentNullException.ThrowIfNull(libraryManager);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(item);
 
         foreach (var folder in libraryManager.GetVirtualFolders())
         {
@@ -41,33 +55,22 @@ public static class LibraryTranslationScopeMatcher
 
             if (!IsSupportedLibrary(folder))
             {
-                return false;
+                return null;
             }
 
             var scope = configuration.LibraryScopes?.FirstOrDefault(
                 candidate => string.Equals(candidate.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase));
-            if (scope?.AllowedDirectories is null || scope.AllowedDirectories.Count == 0)
+            if (scope?.AllowedDirectories is null || scope.AllowedDirectories.Count == 0 || string.IsNullOrWhiteSpace(item.Path))
             {
-                return false;
+                return null;
             }
 
-            if (string.IsNullOrWhiteSpace(item.Path))
-            {
-                return false;
-            }
-
-            foreach (var allowedDirectory in scope.AllowedDirectories)
-            {
-                if (IsWithinDirectory(item.Path, allowedDirectory))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return scope.AllowedDirectories.Any(allowedDirectory => IsWithinDirectory(item.Path, allowedDirectory))
+                ? folder
+                : null;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>

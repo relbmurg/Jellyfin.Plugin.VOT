@@ -35,6 +35,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ITranslationMediaSource, JellyfinTranslationMediaSource>();
         serviceCollection.AddSingleton<IExternalTranslationPublisher, LocalExternalTranslationPublisher>();
         serviceCollection.AddSingleton<AutomaticTranslationEnqueuer>();
+        serviceCollection.AddSingleton<TranslationCandidateQuery>();
         serviceCollection.AddSingleton<ITranslationJobPrecondition, TranslationJobPrecondition>();
         serviceCollection.AddSingleton<ITranslationJobHandler, TranslationJobHandler>();
         serviceCollection.AddSingleton<ITranslationQueueProcessor, TranslationQueueProcessor>();

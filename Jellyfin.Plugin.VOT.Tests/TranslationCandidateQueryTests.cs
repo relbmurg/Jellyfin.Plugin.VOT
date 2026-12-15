@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.VOT.Application;
+using Jellyfin.Plugin.VOT.Configuration;
+using Jellyfin.Plugin.VOT.Contracts;
+using Jellyfin.Plugin.VOT.Domain.Jobs;
+using Jellyfin.Plugin.VOT.Domain.Media;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+using TUnit.Assertions;
+using TUnit.Core;
+
+namespace Jellyfin.Plugin.VOT.Tests;
+
+public sealed class TranslationCandidateQueryTests
+{
+    [Test]
+    public async Task GetCandidatesAsync_SeparatesMoviesAndEpisodesAndAppliesSearchLibraryAndPaging()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Zulu.mkv"), "Zulu");
+        var firstEpisode = CreateEpisode(Path.Combine(root, "Episode-2.mkv"), "Episode 2", "Series", 1, 2);
+        var secondEpisode = CreateEpisode(Path.Combine(root, "Episode-1.mkv"), "Episode 1", "Series", 1, 1);
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie, firstEpisode, secondEpisode);
+        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "en", true));
+        SetTracks(mediaSource, firstEpisode.Id, new MediaAudioTrack(0, "en", true));
+        SetTracks(mediaSource, secondEpisode.Id, new MediaAudioTrack(0, "en", true));
+
+        var moviePage = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+        var episodePage = await query.GetCandidatesAsync("Episode", null, "Series", 1, 1, configuration, CancellationToken.None);
+
+        await Assert.That(moviePage.Items.Select(candidate => candidate.Name).ToArray()).IsEquivalentTo(["Zulu"]);
+        await Assert.That(episodePage.TotalCount).IsEqualTo(2);
+        await Assert.That(episodePage.Items.Single().EpisodeNumber).IsEqualTo(1);
+        await Assert.That(moviePage.Items.Single().SourceLanguage).IsEqualTo("en");
+        await Assert.That(coordinator.ReceivedCalls().Count()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_FiltersOutItemsOutsideEnabledDirectoryAndOtherLibraries()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var allowedMovie = CreateMovie(Path.Combine(root, "Allowed.mkv"), "Allowed");
+        var outsideMovie = CreateMovie(Path.Combine(root + "-sibling", "Outside.mkv"), "Outside");
+        var (query, mediaSource, _, configuration) = CreateQuery(root, allowedMovie, outsideMovie);
+        SetTracks(mediaSource, allowedMovie.Id, new MediaAudioTrack(0, "en", true));
+
+        var allLibraries = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+        var otherLibrary = await query.GetCandidatesAsync("Movie", "not-the-configured-library", null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(allLibraries.Items.Select(candidate => candidate.Name).ToArray()).IsEquivalentTo(["Allowed"]);
+        await Assert.That(otherLibrary.TotalCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_ReportsFailedJobState()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie);
+        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "en", true));
+        var failed = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(movie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Failed);
+        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([failed]));
+
+        var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(result.Items.Single().State).IsEqualTo("Failed");
+        await Assert.That(result.Items.Single().JobId).IsEqualTo(failed.Id);
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_SkipsRussianAudioButRetainsJobStateAndAutomaticSelectedLanguage()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie);
+        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "de", false), new MediaAudioTrack(1, "fr", true), new MediaAudioTrack(2, "ru", false));
+        var cancelled = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(movie.Id, "auto", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Cancelled);
+        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([cancelled]));
+
+        var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(result.Items).Count().IsEqualTo(1);
+        await Assert.That(result.Items[0].State).IsEqualTo("Cancelled");
+        await Assert.That(result.Items[0].JobId).IsEqualTo(cancelled.Id);
+        await Assert.That(result.Items[0].SourceLanguage).IsEqualTo("auto");
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_ExcludesTargetLanguageWithoutJobAndReportsActiveJob()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie);
+        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "en", true), new MediaAudioTrack(1, "ru", false));
+
+        var excluded = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+        var queued = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(movie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Queued);
+        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([queued]));
+
+        var included = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(excluded.TotalCount).IsEqualTo(0);
+        await Assert.That(included.Items.Single().State).IsEqualTo("Queued");
+        await Assert.That(included.Items.Single().JobId).IsEqualTo(queued.Id);
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_ReturnsPartialPageWhenTrackInspectionFails()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, mediaSource, _, configuration) = CreateQuery(root, movie);
+        mediaSource.GetAudioTracksAsync(movie.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<MediaAudioTrack>>(new IOException("Audio metadata unavailable.")));
+
+        var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(result.IsPartial).IsTrue();
+        await Assert.That(result.Warnings).Count().IsEqualTo(1);
+        await Assert.That(result.TotalCount).IsEqualTo(0);
+    }
+
+    private static (TranslationCandidateQuery Query, ITranslationMediaSource MediaSource, ITranslationCoordinator Coordinator, PluginConfiguration Configuration)
+        CreateQuery(string root, params BaseItem[] items)
+    {
+        var libraryId = Guid.NewGuid().ToString();
+        var folder = new VirtualFolderInfo
+        {
+            ItemId = libraryId,
+            Name = "Movies and TV",
+            Locations = [root],
+            CollectionType = CollectionTypeOptions.mixed
+        };
+        var libraryManager = Substitute.For<ILibraryManager>();
+        libraryManager.GetVirtualFolders().Returns([folder]);
+        libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns(items);
+        var mediaSource = Substitute.For<ITranslationMediaSource>();
+        var coordinator = Substitute.For<ITranslationCoordinator>();
+        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([]));
+        var configuration = new PluginConfiguration
+        {
+            SourceLanguage = "auto",
+            LibraryScopes = [new LibraryTranslationScope { LibraryId = libraryId, AllowedDirectories = [root] }]
+        };
+        return (new TranslationCandidateQuery(libraryManager, mediaSource, coordinator, Substitute.For<ILogger<TranslationCandidateQuery>>()), mediaSource, coordinator, configuration);
+    }
+
+    private static Movie CreateMovie(string path, string name)
+    {
+        var item = Substitute.For<Movie>();
+        item.Id = Guid.NewGuid();
+        item.Name.Returns(name);
+        item.Path.Returns(path);
+        return item;
+    }
+
+    private static Episode CreateEpisode(string path, string name, string series, int season, int episodeNumber)
+    {
+        return new Episode
+        {
+            Id = Guid.NewGuid(),
+            Name = name,
+            Path = path,
+            SeriesName = series,
+            ParentIndexNumber = season,
+            IndexNumber = episodeNumber
+        };
+    }
+
+    private static void SetTracks(ITranslationMediaSource mediaSource, Guid itemId, params MediaAudioTrack[] tracks)
+    {
+        mediaSource.GetAudioTracksAsync(itemId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<MediaAudioTrack>>(tracks));
+    }
+}

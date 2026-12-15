@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.VOT.Api.Contracts;
+using Jellyfin.Plugin.VOT.Configuration;
+using Jellyfin.Plugin.VOT.Contracts;
+using Jellyfin.Plugin.VOT.Domain.Jobs;
+using Jellyfin.Plugin.VOT.Domain.Media;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.VOT.Application;
+
+/// <summary>
+/// Finds eligible movies and episodes without changing translation job state.
+/// </summary>
+public sealed class TranslationCandidateQuery
+{
+    private static readonly BaseItemKind[] CandidateItemKinds = [BaseItemKind.Movie, BaseItemKind.Episode];
+
+    private readonly ILibraryManager _libraryManager;
+    private readonly ITranslationMediaSource _mediaSource;
+    private readonly ITranslationCoordinator _translationCoordinator;
+    private readonly ILogger<TranslationCandidateQuery> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TranslationCandidateQuery"/> class.
+    /// </summary>
+    /// <param name="libraryManager">Provides access to the Jellyfin catalog.</param>
+    /// <param name="mediaSource">Provides audio-track metadata.</param>
+    /// <param name="translationCoordinator">Provides current translation jobs.</param>
+    /// <param name="logger">Logs incomplete candidate inspection.</param>
+    public TranslationCandidateQuery(
+        ILibraryManager libraryManager,
+        ITranslationMediaSource mediaSource,
+        ITranslationCoordinator translationCoordinator,
+        ILogger<TranslationCandidateQuery> logger)
+    {
+        _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
+        _mediaSource = mediaSource ?? throw new ArgumentNullException(nameof(mediaSource));
+        _translationCoordinator = translationCoordinator ?? throw new ArgumentNullException(nameof(translationCoordinator));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <summary>
+    /// Gets a page of eligible movies or episodes.
+    /// </summary>
+    /// <param name="type">The catalog type, Movie or Episode.</param>
+    /// <param name="libraryId">An optional Jellyfin library identifier.</param>
+    /// <param name="search">An optional title or series-name filter.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The number of items per page.</param>
+    /// <param name="configuration">The current plugin configuration.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A paged candidate list.</returns>
+    public async Task<TranslationCandidatesPage> GetCandidatesAsync(
+        string type,
+        string? libraryId,
+        string? search,
+        int page,
+        int pageSize,
+        PluginConfiguration configuration,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
+        ArgumentNullException.ThrowIfNull(configuration);
+        if ((!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase))
+            || page < 1
+            || pageSize is < 1 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(page), "The candidate type or paging values are invalid.");
+        }
+
+        if (!TranslationSourceLanguageSelector.IsSupportedSelection(configuration.SourceLanguage))
+        {
+            throw new InvalidOperationException($"The configured source language '{configuration.SourceLanguage}' is not supported.");
+        }
+
+        var catalogItems = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = CandidateItemKinds
+        });
+        var jobs = await _translationCoordinator.GetCurrentJobsAsync(cancellationToken).ConfigureAwait(false);
+        var jobsByItem = jobs
+            .GroupBy(job => job.ItemId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.FirstOrDefault(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing)
+                    ?? group.Last());
+        var requestedSearch = search?.Trim();
+        var partialData = false;
+        var candidates = new List<TranslationCandidateSummary>();
+
+        foreach (var item in catalogItems)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!MatchesType(item, type))
+            {
+                continue;
+            }
+
+            var library = LibraryTranslationScopeMatcher.GetAllowedLibrary(_libraryManager, configuration, item);
+            if (library is null
+                || (!string.IsNullOrWhiteSpace(libraryId)
+                    && !string.Equals(library.ItemId, libraryId, StringComparison.OrdinalIgnoreCase))
+                || !MatchesSearch(item, requestedSearch))
+            {
+                continue;
+            }
+
+            IReadOnlyList<MediaAudioTrack> tracks;
+            try
+            {
+                tracks = await _mediaSource.GetAudioTracksAsync(item.Id, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                partialData = true;
+                _logger.LogWarning(exception, "Unable to inspect audio tracks for translation candidate {ItemId}.", item.Id);
+                continue;
+            }
+
+            var selectedTrack = TranslationSourceLanguageSelector.SelectTrack(tracks, configuration.SourceLanguage);
+            if (selectedTrack is null)
+            {
+                continue;
+            }
+
+            jobsByItem.TryGetValue(item.Id, out var job);
+            if (job is null && tracks.Any(track => TranslationLanguageMatcher.Matches(track.Language, configuration.TargetLanguage)))
+            {
+                continue;
+            }
+
+            var episode = item as Episode;
+            var sourceLanguage = job?.Request.SourceLanguage
+                ?? TranslationSourceLanguageSelector.GetYandexLanguage(selectedTrack, configuration.SourceLanguage);
+            var targetLanguage = job?.Request.TargetLanguage ?? configuration.TargetLanguage;
+            candidates.Add(new TranslationCandidateSummary(
+                item.Id,
+                item.Name ?? string.Empty,
+                episode is null ? "Movie" : "Episode",
+                episode?.SeriesName,
+                episode?.ParentIndexNumber,
+                episode?.IndexNumber,
+                library.ItemId,
+                library.Name,
+                sourceLanguage,
+                targetLanguage,
+                job?.State.ToString() ?? "Available",
+                job?.Id,
+                null));
+        }
+
+        var ordered = candidates
+            .OrderBy(candidate => candidate.LibraryName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(candidate => candidate.SeriesName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(candidate => candidate.SeasonNumber)
+            .ThenBy(candidate => candidate.EpisodeNumber)
+            .ThenBy(candidate => candidate.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(candidate => candidate.ItemId)
+            .ToArray();
+        var offset = (long)(page - 1) * pageSize;
+        var pageItems = offset >= ordered.Length
+            ? []
+            : ordered.Skip((int)offset).Take(pageSize).ToArray();
+        IReadOnlyList<string> warnings = partialData
+            ? ["Некоторые элементы не удалось проверить; список может быть неполным."]
+            : [];
+
+        return new TranslationCandidatesPage(pageItems, ordered.Length, page, pageSize, partialData, warnings);
+    }
+
+    private static bool MatchesType(BaseItem item, string type)
+    {
+        return string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+            ? item is Movie
+            : item is Episode;
+    }
+
+    private static bool MatchesSearch(BaseItem item, string? search)
+    {
+        return string.IsNullOrEmpty(search)
+            || (item.Name?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (item is Episode episode && episode.SeriesName?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+    }
+}

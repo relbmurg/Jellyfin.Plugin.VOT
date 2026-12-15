@@ -6,6 +6,7 @@
   <Folder Name="/.misc/">
     <File Path=".editorconfig" />
     <File Path="build.yaml" />
+    <File Path="DEVELOPMENT.md" />
     <File Path="Directory.Build.props" />
     <File Path="Jellyfin.Plugin.VOT.sln.DotSettings" />
     <File Path="LICENSE" />
