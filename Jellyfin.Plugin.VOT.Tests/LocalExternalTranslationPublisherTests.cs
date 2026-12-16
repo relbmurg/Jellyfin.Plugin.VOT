@@ -32,7 +32,7 @@ public sealed class LocalExternalTranslationPublisherTests
 
             await Assert.That(await File.ReadAllBytesAsync(sourcePath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
             await Assert.That(await File.ReadAllBytesAsync(Path.Combine(directory, "movie.ru-ru.mp3"))).IsEquivalentTo(new byte[] { 4, 5, 6 });
-            await Assert.That(await File.ReadAllTextAsync(Path.Combine(directory, "movie.ru-ru.srt"))).IsEqualTo("1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n\r\n");
+            await Assert.That(await File.ReadAllTextAsync(Path.Combine(directory, "movie.ru-ru.VoiceOver.srt"))).IsEqualTo("1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n\r\n");
             await Assert.That(Directory.GetFiles(directory, ".jellyfin-vot-*.tmp").Length).IsEqualTo(0);
         }
         finally
@@ -66,14 +66,14 @@ public sealed class LocalExternalTranslationPublisherTests
     }
 
     [Test]
-    public async Task PublishAsync_UsesVotSubtitleMarkerAndOverwritesMarkedSubtitle()
+    public async Task PublishAsync_UsesVoiceOverSubtitleSuffixAndOverwritesExistingSubtitle()
     {
         var directory = CreateTemporaryDirectory();
         try
         {
             var sourcePath = Path.Combine(directory, "movie.mkv");
             var subtitlesPath = Path.Combine(directory, "movie.ru.srt");
-            var markedSubtitlesPath = Path.Combine(directory, "movie.ru.vot.srt");
+            var voiceOverSubtitlesPath = Path.Combine(directory, "movie.ru.VoiceOver.srt");
             var audioPath = Path.Combine(directory, "movie.ru.mp3");
             await File.WriteAllBytesAsync(sourcePath, [1, 2, 3]);
             await File.WriteAllTextAsync(subtitlesPath, "existing subtitles");
@@ -89,7 +89,7 @@ public sealed class LocalExternalTranslationPublisherTests
                 CancellationToken.None);
 
             await Assert.That(await File.ReadAllTextAsync(subtitlesPath)).IsEqualTo("existing subtitles");
-            await Assert.That(await File.ReadAllTextAsync(markedSubtitlesPath)).IsEqualTo("first translated subtitles");
+            await Assert.That(await File.ReadAllTextAsync(voiceOverSubtitlesPath)).IsEqualTo("first translated subtitles");
             await Assert.That(await File.ReadAllBytesAsync(audioPath)).IsEquivalentTo(new byte[] { 4, 5, 6 });
 
             await publisher.PublishAsync(
@@ -100,7 +100,7 @@ public sealed class LocalExternalTranslationPublisherTests
                 CancellationToken.None);
 
             await Assert.That(await File.ReadAllTextAsync(subtitlesPath)).IsEqualTo("existing subtitles");
-            await Assert.That(await File.ReadAllTextAsync(markedSubtitlesPath)).IsEqualTo("updated translated subtitles");
+            await Assert.That(await File.ReadAllTextAsync(voiceOverSubtitlesPath)).IsEqualTo("updated translated subtitles");
             await Assert.That(await File.ReadAllBytesAsync(audioPath)).IsEquivalentTo(new byte[] { 7, 8, 9 });
             await Assert.That(Directory.GetFiles(directory, ".jellyfin-vot-*").Length).IsEqualTo(0);
         }

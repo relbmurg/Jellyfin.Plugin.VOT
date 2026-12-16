@@ -45,7 +45,7 @@ public sealed class TranslationCoordinatorTests
     }
 
     [Test]
-    public async Task RetryAsync_CreatesNewQueuedAttemptAndKeepsFailedJob()
+    public async Task RetryAsync_ReplacesFailedJobWithNewQueuedAttempt()
     {
         var configurationPath = CreateTemporaryConfigurationPath();
         try
@@ -61,9 +61,10 @@ public sealed class TranslationCoordinatorTests
             await Assert.That(retry.Id).IsNotEqualTo(failed.Id);
             await Assert.That(retry.State).IsEqualTo(TranslationJobState.Queued);
             await Assert.That(retry.Request.Trigger).IsEqualTo(TranslationTrigger.UserRequested);
-            await Assert.That(jobs.Count).IsEqualTo(2);
-            await Assert.That(jobs.Single(job => job.Id == failed.Id).State).IsEqualTo(TranslationJobState.Failed);
-            await Assert.That(jobs.Single(job => job.Id == retry.Id).State).IsEqualTo(TranslationJobState.Queued);
+            await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNull();
+            await Assert.That(jobs.Count).IsEqualTo(1);
+            await Assert.That(jobs.Single().Id).IsEqualTo(retry.Id);
+            await Assert.That(jobs.Single().State).IsEqualTo(TranslationJobState.Queued);
         }
         finally
         {
@@ -133,6 +134,7 @@ public sealed class TranslationCoordinatorTests
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await coordinator.RetryAsync(failed.Id, CancellationToken.None));
+            await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNotNull();
         }
         finally
         {

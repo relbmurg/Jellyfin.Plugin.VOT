@@ -35,7 +35,7 @@ public interface ITranslationCoordinator
     Task<IReadOnlyList<TranslationJob>> GetJobsAsync(Guid itemId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Queues a new attempt for a failed translation job.
+    /// Replaces a failed translation job with a new queued attempt.
     /// </summary>
     /// <param name="jobId">The identifier of the failed job.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

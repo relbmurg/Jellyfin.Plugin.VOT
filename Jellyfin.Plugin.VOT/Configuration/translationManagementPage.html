@@ -125,17 +125,29 @@
                     groups[action.key].candidates.push(candidate);
                 });
 
-                box.replaceChildren();
-                Object.keys(groups).forEach(function (key) {
-                    var group = groups[key];
+                function appendActionButton(action, candidates) {
                     var button = document.createElement('button');
                     button.type = 'button';
                     button.className = 'raised emby-button';
-                    button.textContent = group.action.label + ' (' + group.candidates.length + ')';
+                    button.textContent = action.label + ' (' + candidates.length + ')';
                     button.addEventListener('click', function () {
-                        runBulkAction(group.action, group.candidates);
+                        if (action.key === 'delete' && !window.confirm('Удалить выбранные ошибочные задания?')) {
+                            return;
+                        }
+
+                        runBulkAction(action, candidates);
                     });
                     box.appendChild(button);
+                }
+
+                box.replaceChildren();
+                Object.keys(groups).forEach(function (key) {
+                    var group = groups[key];
+                    appendActionButton(group.action, group.candidates);
+
+                    if (key === 'retry') {
+                        appendActionButton({ key: 'delete', label: 'Удалить' }, group.candidates);
+                    }
                 });
 
                 document.querySelector('#ClearSelection').style.display = hasSelection() ? '' : 'none';
@@ -148,7 +160,9 @@
                 document.querySelector('#CandidatePageStatus').textContent = action.label + '…';
 
                 Promise.all(candidates.map(function (candidate) {
-                    var candidateAction = actionFor(candidate);
+                    var candidateAction = action.key === 'delete'
+                        ? { method: 'DELETE', path: 'Jobs/' + encodeURIComponent(candidate.JobId) }
+                        : actionFor(candidate);
                     return api(candidateAction.method, candidateAction.path)
                         .then(function () {
                             return { candidate: candidate, succeeded: true };

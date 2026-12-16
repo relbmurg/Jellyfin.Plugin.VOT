@@ -106,14 +106,16 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
         }
 
         await _jobPrecondition.EnsureCanProcessAsync(failedJob.ItemId, cancellationToken).ConfigureAwait(false);
-        var retry = new TranslationJob(
-            Guid.NewGuid(),
-            failedJob.Request with { Trigger = TranslationTrigger.UserRequested },
-            TranslationJobState.Queued);
-        var queuedJob = await _jobStore.AddOrGetActiveAsync(retry, cancellationToken).ConfigureAwait(false);
-        if (queuedJob.Id != retry.Id)
+        var retry = new TranslationJob(Guid.NewGuid(), failedJob.Request with { Trigger = TranslationTrigger.UserRequested }, TranslationJobState.Queued);
+        if (!await _jobStore.TryReplaceFailedWithQueuedAsync(jobId, retry, cancellationToken).ConfigureAwait(false))
         {
-            throw new InvalidOperationException($"An active translation job already exists for item {failedJob.ItemId}.");
+            var currentJobs = await _jobStore.GetByItemIdAsync(failedJob.ItemId, cancellationToken).ConfigureAwait(false);
+            if (currentJobs.Any(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing))
+            {
+                throw new InvalidOperationException($"An active translation job already exists for item {failedJob.ItemId}.");
+            }
+
+            throw new InvalidOperationException($"Translation job {jobId} changed state and cannot be retried.");
         }
 
         return retry;

@@ -28,6 +28,15 @@ public interface ITranslationJobStore
     Task<TranslationJob> AddOrGetActiveAsync(TranslationJob job, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Atomically replaces a failed job with a queued retry, unless the failed job changed state or another attempt is active.
+    /// </summary>
+    /// <param name="failedJobId">The identifier of the failed job to replace.</param>
+    /// <param name="queuedJob">The new queued attempt.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns><see langword="true"/> if the failed job was replaced; otherwise, <see langword="false"/>.</returns>
+    Task<bool> TryReplaceFailedWithQueuedAsync(Guid failedJobId, TranslationJob queuedJob, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets all translation jobs.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

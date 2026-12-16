@@ -65,11 +65,9 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
             ?? throw new InvalidOperationException("The library item's media file has no parent directory.");
         var sourceName = Path.GetFileNameWithoutExtension(sourcePath);
         var audioOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.mp3");
-        var standardSubtitlesPath = Path.Combine(directory, $"{sourceName}.{languageCode}.srt");
-        var markedSubtitlesPath = Path.Combine(directory, $"{sourceName}.{languageCode}.vot.srt");
+        var subtitlesOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.VoiceOver.srt");
         if (string.Equals(sourcePath, audioOutputPath, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(sourcePath, standardSubtitlesPath, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(sourcePath, markedSubtitlesPath, StringComparison.OrdinalIgnoreCase))
+            || string.Equals(sourcePath, subtitlesOutputPath, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The translated sidecar paths must not be the original media path.");
         }
@@ -79,9 +77,6 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
             throw new ArgumentException("The translated subtitle stream must be readable.", nameof(translatedSubtitles));
         }
 
-        var subtitlesOutputPath = File.Exists(markedSubtitlesPath) || File.Exists(standardSubtitlesPath)
-            ? markedSubtitlesPath
-            : standardSubtitlesPath;
         _logger.LogInformation(
             "Publishing translated sidecars for item {ItemId}: audio {AudioPath}, subtitles {SubtitlesPath}.",
             itemId,

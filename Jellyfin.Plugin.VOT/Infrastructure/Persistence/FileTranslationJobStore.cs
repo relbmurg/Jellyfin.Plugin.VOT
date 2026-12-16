@@ -89,6 +89,49 @@ public sealed class FileTranslationJobStore : ITranslationJobStore, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<bool> TryReplaceFailedWithQueuedAsync(
+        Guid failedJobId,
+        TranslationJob queuedJob,
+        CancellationToken cancellationToken)
+    {
+        ValidateJob(queuedJob);
+        if (failedJobId == Guid.Empty)
+        {
+            throw new ArgumentException("A failed job identifier is required.", nameof(failedJobId));
+        }
+
+        if (queuedJob.State != TranslationJobState.Queued)
+        {
+            throw new ArgumentException("The replacement job must be queued.", nameof(queuedJob));
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var jobs = await LoadJobsAsync(cancellationToken).ConfigureAwait(false);
+            var failedIndex = jobs.FindIndex(job => job.Id == failedJobId && job.State == TranslationJobState.Failed);
+            if (failedIndex < 0
+                || jobs[failedIndex].ItemId != queuedJob.ItemId
+                || jobs.Any(job => job.ItemId == queuedJob.ItemId
+                    && job.Id != failedJobId
+                    && job.State is TranslationJobState.Queued or TranslationJobState.Processing)
+                || jobs.Any(job => job.Id == queuedJob.Id))
+            {
+                return false;
+            }
+
+            jobs.RemoveAt(failedIndex);
+            jobs.Add(queuedJob);
+            await SaveJobsAsync(jobs, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TranslationJob>> GetAllAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

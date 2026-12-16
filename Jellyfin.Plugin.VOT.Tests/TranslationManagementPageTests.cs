@@ -48,6 +48,12 @@ public sealed class TranslationManagementPageTests
         await Assert.That(page.Contains("label: 'Отменить'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("candidate.State === 'Failed'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("label: 'Повторить'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("key === 'retry'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("appendActionButton({ key: 'delete', label: 'Удалить' }, group.candidates)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.IndexOf("appendActionButton(group.action, group.candidates)", StringComparison.Ordinal)).IsLessThan(page.IndexOf("appendActionButton({ key: 'delete', label: 'Удалить' }, group.candidates)", StringComparison.Ordinal));
+        await Assert.That(page.Contains("action.key === 'delete'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("method: 'DELETE'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("window.confirm('Удалить выбранные ошибочные задания?')", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("label: 'Перевести'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("hasSelection()", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("if (hasSelection())", StringComparison.Ordinal)).IsTrue();

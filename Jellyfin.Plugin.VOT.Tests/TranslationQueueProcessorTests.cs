@@ -106,6 +106,24 @@ public sealed class TranslationQueueProcessorTests
             return Task.FromResult(job);
         }
 
+        public Task<bool> TryReplaceFailedWithQueuedAsync(Guid failedJobId, TranslationJob queuedJob, CancellationToken cancellationToken)
+        {
+            var failedIndex = _jobs.FindIndex(job => job.Id == failedJobId && job.State == TranslationJobState.Failed);
+            if (failedIndex < 0
+                || _jobs[failedIndex].ItemId != queuedJob.ItemId
+                || _jobs.Any(job => job.ItemId == queuedJob.ItemId
+                    && job.Id != failedJobId
+                    && job.State is TranslationJobState.Queued or TranslationJobState.Processing)
+                || _jobs.Any(job => job.Id == queuedJob.Id))
+            {
+                return Task.FromResult(false);
+            }
+
+            _jobs.RemoveAt(failedIndex);
+            _jobs.Add(queuedJob);
+            return Task.FromResult(true);
+        }
+
         public Task<IReadOnlyList<TranslationJob>> GetAllAsync(CancellationToken cancellationToken)
         {
             IReadOnlyList<TranslationJob> jobs = _jobs.ToArray();
