@@ -25,6 +25,24 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     private const double SpeechIntervalMergeGapSeconds = 1;
     private const double SpeechVolumeFadeDurationSeconds = 0.5;
 
+    private static readonly IReadOnlyDictionary<string, string[]> OutputChannelLayouts = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["mono"] = ["FC"],
+        ["stereo"] = ["FL", "FR"],
+        ["2.1"] = ["FL", "FR", "LFE"],
+        ["3.0"] = ["FL", "FR", "FC"],
+        ["3.0(back)"] = ["FL", "FR", "BC"],
+        ["4.0"] = ["FL", "FR", "FC", "BC"],
+        ["quad"] = ["FL", "FR", "BL", "BR"],
+        ["quad(side)"] = ["FL", "FR", "SL", "SR"],
+        ["5.0"] = ["FL", "FR", "FC", "BL", "BR"],
+        ["5.0(side)"] = ["FL", "FR", "FC", "SL", "SR"],
+        ["5.1"] = ["FL", "FR", "FC", "LFE", "BL", "BR"],
+        ["5.1(side)"] = ["FL", "FR", "FC", "LFE", "SL", "SR"],
+        ["6.1"] = ["FL", "FR", "FC", "LFE", "BC", "SL", "SR"],
+        ["7.1"] = ["FL", "FR", "FC", "LFE", "BL", "BR", "SL", "SR"]
+    };
+
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaEncoder _mediaEncoder;
     private readonly ILogger<JellyfinTranslationMediaSource> _logger;
@@ -59,7 +77,13 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
             .Where(stream => stream.Type == MediaStreamType.Audio)
             .ToArray();
         IReadOnlyList<MediaAudioTrack> tracks = audioStreams
-            .Select((stream, index) => new MediaAudioTrack(index, stream.Language, stream.IsDefault, mediaDuration))
+            .Select((stream, index) => new MediaAudioTrack(
+                index,
+                stream.Language,
+                stream.IsDefault,
+                mediaDuration,
+                stream.Channels,
+                stream.ChannelLayout))
             .ToArray();
         return Task.FromResult(tracks);
     }
@@ -157,9 +181,44 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         }
 
         var duration = TimeSpan.FromTicks(item.RunTimeTicks.Value);
+        var outputChannelLayout = GetOutputChannelLayout(audioTrack);
+        var outputChannels = OutputChannelLayouts[outputChannelLayout].Length;
+        var outputCodec = GetOutputAudioCodec(outputChannelLayout);
+        var hasSupportedLayout = !string.IsNullOrWhiteSpace(audioTrack.ChannelLayout)
+            && OutputChannelLayouts.TryGetValue(audioTrack.ChannelLayout.Trim(), out var knownLayoutChannels)
+            && (audioTrack.Channels is null or <= 0 || audioTrack.Channels == knownLayoutChannels.Length);
+        if (!hasSupportedLayout && (audioTrack.Channels is null or <= 0))
+        {
+            _logger.LogWarning(
+                "Audio track {TrackIndex} for item {ItemId} has no supported channel metadata; using stereo output.",
+                trackIndex,
+                itemId);
+        }
+
+        if (audioTrack.Channels is > 8)
+        {
+            _logger.LogWarning(
+                "Audio track {TrackIndex} for item {ItemId} has {ChannelCount} channels; the mix will be downmixed to the supported 7.1 output limit.",
+                trackIndex,
+                itemId,
+                audioTrack.Channels.Value);
+        }
+
+        if (outputCodec == "aac")
+        {
+            _logger.LogWarning(
+                "The bundled FFmpeg E-AC-3 encoder does not support channel layout {ChannelLayout}; using AAC to preserve the layout.",
+                outputChannelLayout);
+        }
+
         var translatedPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-translated-{Guid.NewGuid():N}.mp3");
-        _logger.LogInformation("Starting translated-audio mixing for item {ItemId}, audio track {TrackIndex}, original volume {VolumePercent}%. ", itemId, trackIndex, originalVolumeDuringTranslationPercent);
-        var outputPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-mixed-{Guid.NewGuid():N}.mp3");
+        _logger.LogInformation(
+            "Starting translated-audio mixing for item {ItemId}, audio track {TrackIndex}, layout {ChannelLayout}, original volume {VolumePercent}%.",
+            itemId,
+            trackIndex,
+            outputChannelLayout,
+            originalVolumeDuringTranslationPercent);
+        var outputPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-mixed-{Guid.NewGuid():N}.mka");
         var prepared = false;
         try
         {
@@ -174,6 +233,9 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
                     duration,
                     speechIntervals,
                     originalVolumeDuringTranslationPercent,
+                    outputChannelLayout,
+                    outputCodec,
+                    outputChannels,
                     cancellationToken)
                 .ConfigureAwait(false);
 
@@ -466,6 +528,9 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         TimeSpan duration,
         IReadOnlyList<(double Start, double End)> speechIntervals,
         int originalVolumeDuringTranslationPercent,
+        string outputChannelLayout,
+        string outputCodec,
+        int outputChannels,
         CancellationToken cancellationToken)
     {
         var filterPath = Path.Combine(Path.GetTempPath(), $"jellyfin-vot-filter-{Guid.NewGuid():N}.txt");
@@ -473,7 +538,7 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         {
             await File.WriteAllTextAsync(
                     filterPath,
-                    BuildMixFilter(inputAudioIndex, speechIntervals, originalVolumeDuringTranslationPercent),
+                    BuildMixFilter(inputAudioIndex, speechIntervals, originalVolumeDuringTranslationPercent, outputChannelLayout),
                     cancellationToken)
                 .ConfigureAwait(false);
 
@@ -500,11 +565,11 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
             startInfo.ArgumentList.Add("[aout]");
             startInfo.ArgumentList.Add("-vn");
             startInfo.ArgumentList.Add("-c:a");
-            startInfo.ArgumentList.Add("libmp3lame");
-            startInfo.ArgumentList.Add("-q:a");
-            startInfo.ArgumentList.Add("2");
+            startInfo.ArgumentList.Add(outputCodec);
+            startInfo.ArgumentList.Add("-b:a");
+            startInfo.ArgumentList.Add(GetOutputBitrate(outputCodec, outputChannels));
             startInfo.ArgumentList.Add("-f");
-            startInfo.ArgumentList.Add("mp3");
+            startInfo.ArgumentList.Add("matroska");
             startInfo.ArgumentList.Add("-y");
             startInfo.ArgumentList.Add(outputPath);
 
@@ -551,7 +616,8 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
     private static string BuildMixFilter(
         int inputAudioIndex,
         IReadOnlyList<(double Start, double End)> speechIntervals,
-        int originalVolumeDuringTranslationPercent)
+        int originalVolumeDuringTranslationPercent,
+        string outputChannelLayout)
     {
         var originalInput = $"0:a:{inputAudioIndex}";
         var duckingVolume = (originalVolumeDuringTranslationPercent / 100d).ToString("0.###", CultureInfo.InvariantCulture);
@@ -590,10 +656,62 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         var commandFilter = volumeCommands.Count == 0
             ? string.Empty
             : $"asendcmd=c='{string.Join(";", volumeCommands)}',";
+        var outputChannels = OutputChannelLayouts[outputChannelLayout];
+        var centerChannel = outputChannels.Contains("FC", StringComparer.OrdinalIgnoreCase);
+        var voiceMapping = string.Join(
+            "|",
+            outputChannels.Select(channel =>
+                $"{channel}={(channel.Equals("FC", StringComparison.OrdinalIgnoreCase) || (!centerChannel && channel is "FL" or "FR") ? "c0" : "0*c0")}"));
 
-        return $"[{originalInput}]asetpts=PTS-STARTPTS,{commandFilter}aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000,volume@duck=1:eval=frame[orig];" +
-               "[1:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000[voice];" +
+        return $"[{originalInput}]asetpts=PTS-STARTPTS,{commandFilter}aformat=sample_fmts=fltp:channel_layouts={outputChannelLayout},aresample=48000,volume@duck=1:eval=frame[orig];" +
+               $"[1:a:0]aformat=sample_fmts=fltp:channel_layouts=mono,aresample=48000,pan={outputChannelLayout}|{voiceMapping}[voice];" +
                "[orig][voice]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[aout]";
+    }
+
+    private static string GetOutputChannelLayout(MediaStream audioTrack)
+    {
+        if (!string.IsNullOrWhiteSpace(audioTrack.ChannelLayout)
+            && OutputChannelLayouts.TryGetValue(audioTrack.ChannelLayout.Trim(), out var layoutChannels)
+            && (audioTrack.Channels is null or <= 0 || audioTrack.Channels == layoutChannels.Length))
+        {
+            return OutputChannelLayouts.Keys.First(layout =>
+                string.Equals(layout, audioTrack.ChannelLayout.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        return audioTrack.Channels switch
+        {
+            1 => "mono",
+            2 => "stereo",
+            3 => "3.0",
+            4 => "4.0",
+            5 => "5.0",
+            6 => "5.1",
+            7 => "6.1",
+            >= 8 => "7.1",
+            _ => "stereo"
+        };
+    }
+
+    private static string GetOutputAudioCodec(string channelLayout)
+    {
+        return channelLayout is "3.0" or "6.1" or "7.1" ? "aac" : "eac3";
+    }
+
+    private static string GetOutputBitrate(string codec, int channels)
+    {
+        if (codec == "aac" && channels >= 7)
+        {
+            return channels >= 8 ? "1024k" : "768k";
+        }
+
+        return channels switch
+        {
+            1 => "96k",
+            2 => "192k",
+            <= 4 => "256k",
+            <= 6 => "512k",
+            _ => "1024k"
+        };
     }
 
     private static (MediaStream Track, int InputAudioIndex) ResolveAudioTrack(IReadOnlyList<MediaStream> audioStreams, int trackIndex)

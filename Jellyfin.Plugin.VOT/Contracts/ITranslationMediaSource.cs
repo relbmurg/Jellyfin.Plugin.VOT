@@ -38,7 +38,7 @@ public interface ITranslationMediaSource
     /// <param name="translatedAudio">The translated-audio stream.</param>
     /// <param name="originalVolumeDuringTranslationPercent">The original-audio volume percentage while translated speech is active.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A readable MP3 stream containing the mixed audio.</returns>
+    /// <returns>A readable Matroska stream containing mixed E-AC-3 audio.</returns>
     Task<Stream> MixTranslatedAudioAsync(
         Guid itemId,
         int trackIndex,

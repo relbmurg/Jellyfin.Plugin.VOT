@@ -64,7 +64,7 @@ public sealed class LocalExternalTranslationPublisher : IExternalTranslationPubl
         var directory = Path.GetDirectoryName(sourcePath)
             ?? throw new InvalidOperationException("The library item's media file has no parent directory.");
         var sourceName = Path.GetFileNameWithoutExtension(sourcePath);
-        var audioOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.mp3");
+        var audioOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.mka");
         var subtitlesOutputPath = Path.Combine(directory, $"{sourceName}.{languageCode}.VoiceOver.srt");
         if (string.Equals(sourcePath, audioOutputPath, StringComparison.OrdinalIgnoreCase)
             || string.Equals(sourcePath, subtitlesOutputPath, StringComparison.OrdinalIgnoreCase))

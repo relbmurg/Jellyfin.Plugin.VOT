@@ -9,4 +9,12 @@ namespace Jellyfin.Plugin.VOT.Domain.Media;
 /// <param name="Language">The track language, if known.</param>
 /// <param name="IsDefault">Whether Jellyfin marks the track as the default track.</param>
 /// <param name="MediaDuration">The duration of the media item, if known.</param>
-public sealed record MediaAudioTrack(int Index, string? Language, bool IsDefault, TimeSpan? MediaDuration = null);
+/// <param name="Channels">The number of audio channels, if known.</param>
+/// <param name="ChannelLayout">The audio channel layout, if known.</param>
+public sealed record MediaAudioTrack(
+    int Index,
+    string? Language,
+    bool IsDefault,
+    TimeSpan? MediaDuration = null,
+    int? Channels = null,
+    string? ChannelLayout = null);
