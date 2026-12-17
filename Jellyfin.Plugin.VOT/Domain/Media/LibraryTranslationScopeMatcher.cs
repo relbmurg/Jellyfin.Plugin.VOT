@@ -46,31 +46,52 @@ public static class LibraryTranslationScopeMatcher
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(item);
 
-        foreach (var folder in libraryManager.GetVirtualFolders())
+        return GetAllowedLibrary(libraryManager.GetVirtualFolders(), configuration, item);
+    }
+
+    /// <summary>
+    /// Gets the supported library containing an item using an already retrieved set of virtual folders.
+    /// </summary>
+    /// <param name="folders">The virtual folders to search.</param>
+    /// <param name="configuration">Contains the per-library directory scopes.</param>
+    /// <param name="item">The media item to match.</param>
+    /// <returns>The matching library, or null when the item is outside enabled directories.</returns>
+    public static VirtualFolderInfo? GetAllowedLibrary(
+        IEnumerable<VirtualFolderInfo> folders,
+        PluginConfiguration configuration,
+        BaseItem item)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(item);
+
+        var itemDirectoryResolved = false;
+        string? itemDirectory = null;
+
+        foreach (var folder in folders)
         {
-            if (!ContainsItem(folder, item))
+            if (!ContainsItem(folder, item, ResolveItemDirectory))
             {
                 continue;
             }
 
-            if (!IsSupportedLibrary(folder))
-            {
-                return null;
-            }
-
-            var scope = configuration.LibraryScopes?.FirstOrDefault(
-                candidate => string.Equals(candidate.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase));
-            if (scope?.AllowedDirectories is null || scope.AllowedDirectories.Count == 0 || string.IsNullOrWhiteSpace(item.Path))
-            {
-                return null;
-            }
-
-            return scope.AllowedDirectories.Any(allowedDirectory => IsWithinDirectory(item.Path, allowedDirectory))
-                ? folder
-                : null;
+            return GetAllowedLibraryFromScope(folder, configuration, ResolveItemDirectory);
         }
 
         return null;
+
+        string? ResolveItemDirectory()
+        {
+            if (itemDirectoryResolved)
+            {
+                return itemDirectory;
+            }
+
+            itemDirectory = GetItemDirectory(item.Path);
+            itemDirectoryResolved = true;
+
+            return itemDirectory;
+        }
     }
 
     /// <summary>
@@ -86,7 +107,31 @@ public static class LibraryTranslationScopeMatcher
             or CollectionTypeOptions.mixed;
     }
 
-    private static bool ContainsItem(VirtualFolderInfo folder, BaseItem item)
+    private static VirtualFolderInfo? GetAllowedLibraryFromScope(
+        VirtualFolderInfo folder,
+        PluginConfiguration configuration,
+        Func<string?> resolveItemDirectory)
+    {
+        if (!IsSupportedLibrary(folder))
+        {
+            return null;
+        }
+
+        var scope = configuration.LibraryScopes?.FirstOrDefault(
+            candidate => string.Equals(candidate.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase));
+        if (scope?.AllowedDirectories is null || scope.AllowedDirectories.Count == 0)
+        {
+            return null;
+        }
+
+        var itemDirectory = resolveItemDirectory();
+        return itemDirectory is not null
+            && scope.AllowedDirectories.Any(allowedDirectory => IsWithinDirectory(itemDirectory, allowedDirectory))
+                ? folder
+                : null;
+    }
+
+    private static bool ContainsItem(VirtualFolderInfo folder, BaseItem item, Func<string?> resolveItemDirectory)
     {
         if (!string.IsNullOrWhiteSpace(folder.ItemId))
         {
@@ -102,15 +147,34 @@ public static class LibraryTranslationScopeMatcher
             }
         }
 
-        if (string.IsNullOrWhiteSpace(item.Path) || folder.Locations is null)
-        {
-            return false;
-        }
-
-        return folder.Locations.Any(location => IsWithinDirectory(item.Path, location));
+        var itemDirectory = resolveItemDirectory();
+        return itemDirectory is not null
+            && folder.Locations is not null
+            && folder.Locations.Any(location => IsWithinDirectory(itemDirectory, location));
     }
 
-    private static bool IsWithinDirectory(string itemPath, string directoryPath)
+    private static string? GetItemDirectory(string? itemPath)
+    {
+        if (string.IsNullOrWhiteSpace(itemPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var fullItemPath = Path.GetFullPath(itemPath);
+            var itemDirectory = Directory.Exists(fullItemPath)
+                ? fullItemPath
+                : Path.GetDirectoryName(fullItemPath);
+            return string.IsNullOrEmpty(itemDirectory) ? fullItemPath : itemDirectory;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsWithinDirectory(string itemDirectory, string directoryPath)
     {
         if (string.IsNullOrWhiteSpace(directoryPath))
         {
@@ -119,16 +183,7 @@ public static class LibraryTranslationScopeMatcher
 
         try
         {
-            var fullItemPath = Path.GetFullPath(itemPath);
             var fullDirectoryPath = Path.GetFullPath(directoryPath);
-            var itemDirectory = Directory.Exists(fullItemPath)
-                ? fullItemPath
-                : Path.GetDirectoryName(fullItemPath);
-            if (string.IsNullOrEmpty(itemDirectory))
-            {
-                itemDirectory = fullItemPath;
-            }
-
             var relativePath = Path.GetRelativePath(fullDirectoryPath, itemDirectory);
             return relativePath == "."
                 || (!relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)

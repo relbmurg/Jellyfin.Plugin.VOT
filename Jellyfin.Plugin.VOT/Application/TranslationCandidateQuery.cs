@@ -84,10 +84,26 @@ public sealed class TranslationCandidateQuery
             throw new InvalidOperationException($"The configured source language '{configuration.SourceLanguage}' is not supported.");
         }
 
-        var catalogItems = _libraryManager.GetItemList(new InternalItemsQuery
-        {
-            IncludeItemTypes = CandidateItemKinds
-        });
+        var virtualFolders = _libraryManager.GetVirtualFolders();
+        var allowedLibraryIds = virtualFolders
+            .Where(LibraryTranslationScopeMatcher.IsSupportedLibrary)
+            .Where(folder => configuration.LibraryScopes?.Any(scope =>
+                string.Equals(scope.LibraryId, folder.ItemId, StringComparison.OrdinalIgnoreCase)
+                && scope.AllowedDirectories is { Count: > 0 }) == true)
+            .Select(folder => Guid.TryParse(folder.ItemId, out var libraryGuid) ? libraryGuid : Guid.Empty)
+            .Where(libraryGuid => libraryGuid != Guid.Empty)
+            .Distinct()
+            .ToArray();
+
+        var catalogItems = allowedLibraryIds.Length == 0
+            ? Array.Empty<BaseItem>()
+            : _libraryManager.GetItemList(
+                    new InternalItemsQuery
+                    {
+                        IncludeItemTypes = CandidateItemKinds,
+                        AncestorIds = allowedLibraryIds
+                    })
+                .ToArray();
         var jobs = await _translationCoordinator.GetCurrentJobsAsync(cancellationToken).ConfigureAwait(false);
         var jobsByItem = jobs
             .GroupBy(job => job.ItemId)
@@ -95,6 +111,7 @@ public sealed class TranslationCandidateQuery
                 group => group.Key,
                 group => group.FirstOrDefault(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing)
                     ?? group.Last());
+
         var requestedSearch = search?.Trim();
         var partialData = false;
         var candidates = new List<TranslationCandidateSummary>();
@@ -107,7 +124,7 @@ public sealed class TranslationCandidateQuery
                 continue;
             }
 
-            var library = LibraryTranslationScopeMatcher.GetAllowedLibrary(_libraryManager, configuration, item);
+            var library = LibraryTranslationScopeMatcher.GetAllowedLibrary(virtualFolders, configuration, item);
             if (library is null
                 || (!string.IsNullOrWhiteSpace(libraryId)
                     && !string.Equals(library.ItemId, libraryId, StringComparison.OrdinalIgnoreCase))
@@ -179,7 +196,6 @@ public sealed class TranslationCandidateQuery
         IReadOnlyList<string> warnings = partialData
             ? ["Некоторые элементы не удалось проверить; список может быть неполным."]
             : [];
-
         return new TranslationCandidatesPage(pageItems, ordered.Length, page, pageSize, partialData, warnings);
     }
 

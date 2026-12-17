@@ -51,7 +51,6 @@ public sealed class JellyfinTranslationMediaSource : ITranslationMediaSource
         cancellationToken.ThrowIfCancellationRequested();
         var item = _libraryManager.GetItemById(itemId)
             ?? throw new FileNotFoundException($"Library item {itemId} was not found.");
-
         var mediaDuration = item.RunTimeTicks is > 0
             ? TimeSpan.FromTicks(item.RunTimeTicks.Value)
             : (TimeSpan?)null;

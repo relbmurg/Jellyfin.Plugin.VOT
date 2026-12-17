@@ -67,6 +67,66 @@ public sealed class TranslationCandidateQueryTests
     }
 
     [Test]
+    public async Task GetCandidatesAsync_RetrievesVirtualFoldersOnceForCatalog()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var firstMovie = CreateMovie(Path.Combine(root, "First.mkv"), "First");
+        var secondMovie = CreateMovie(Path.Combine(root, "Second.mkv"), "Second");
+        var libraryId = Guid.NewGuid().ToString();
+        var folder = new VirtualFolderInfo
+        {
+            ItemId = libraryId,
+            Name = "Movies",
+            Locations = [root],
+            CollectionType = CollectionTypeOptions.movies
+        };
+        var libraryManager = Substitute.For<ILibraryManager>();
+        libraryManager.GetVirtualFolders().Returns([folder]);
+        libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns([firstMovie, secondMovie]);
+        var mediaSource = Substitute.For<ITranslationMediaSource>();
+        mediaSource.GetAudioTracksAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<MediaAudioTrack>>([new MediaAudioTrack(0, "en", true)]));
+        var coordinator = Substitute.For<ITranslationCoordinator>();
+        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([]));
+        var configuration = new PluginConfiguration
+        {
+            SourceLanguage = "auto",
+            LibraryScopes = [new LibraryTranslationScope { LibraryId = libraryId, AllowedDirectories = [root] }]
+        };
+        var query = new TranslationCandidateQuery(
+            libraryManager,
+            mediaSource,
+            coordinator,
+            Substitute.For<ILogger<TranslationCandidateQuery>>());
+
+        var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(result.TotalCount).IsEqualTo(2);
+        await Assert.That(libraryManager.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(ILibraryManager.GetVirtualFolders))).IsEqualTo(1);
+        await Assert.That(libraryManager.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILibraryManager.GetItemList))
+            .Select(call => (InternalItemsQuery)call.GetArguments()[0]!)
+            .Single()
+            .AncestorIds).IsEquivalentTo([Guid.Parse(libraryId)]);
+    }
+
+    [Test]
+    public async Task GetCandidatesAsync_SkipsCatalogQueryWhenNoLibraryIsEnabled()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, _, _, configuration) = CreateQuery(root, movie);
+        configuration.LibraryScopes.Clear();
+
+        var result = await query.GetCandidatesAsync("All", null, null, 1, 10, configuration, CancellationToken.None);
+
+        await Assert.That(result.TotalCount).IsEqualTo(0);
+        await Assert.That(result.Items).IsEmpty();
+    }
+
+    [Test]
     public async Task GetCandidatesAsync_ReportsFailedJobState()
     {
         var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
