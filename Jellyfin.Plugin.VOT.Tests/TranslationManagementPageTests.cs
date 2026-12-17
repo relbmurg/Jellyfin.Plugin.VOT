@@ -40,10 +40,32 @@ public sealed class TranslationManagementPageTests
         var bodyStart = page.IndexOf("<body>", StringComparison.Ordinal);
         await Assert.That(bodyStart).IsGreaterThanOrEqualTo(0);
         var body = page[bodyStart..];
-        await Assert.That(body.Contains("<h2>Список переводов</h2>", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("<h2>Задания и история</h2>", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("job.State === 'Queued' || job.State === 'Processing' || job.State === 'Completed'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("id=\"JobBulkActions\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("id=\"ClearJobSelection\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("Отменить выбранные", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("Удалить выполненные", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("function runJobBulkAction(jobs, action)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("checkbox.dataset.jobId = job.Id", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("window.confirm(confirmMessage)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("data-field=\"action\"", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(body.Contains("api(isCompleted ? 'DELETE' : 'POST'", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(body.Contains("Удалить выполненное задание из истории?", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(body.Contains("<h2>Кандидаты на перевод</h2>", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.IndexOf("id=\"Jobs\"", StringComparison.Ordinal)).IsLessThan(body.IndexOf("id=\"Candidates\"", StringComparison.Ordinal));
         await Assert.That(body.Contains("id=\"Candidates\" style=\"width: 100%; overflow-x: auto\"", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(body.Contains("table.style.width = '100%'", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(body.Contains("cell.style.backgroundColor = 'rgba(127, 127, 127, 0.24)'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("return api('GET', 'Jobs')", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("}, 10 * 1000);", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("<template id=\"JobsTableTemplate\">", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("<template id=\"JobRowTemplate\">", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("<template id=\"CandidatesTableTemplate\">", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("<template id=\"CandidateRowTemplate\">", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("#JobsTableTemplate').content.firstElementChild.cloneNode(true)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("#JobRowTemplate').content.firstElementChild.cloneNode(true)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("#CandidatesTableTemplate').content.firstElementChild.cloneNode(true)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("#CandidateRowTemplate').content.firstElementChild.cloneNode(true)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("document.createElement('table')", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("candidate.State === 'Queued' || candidate.State === 'Processing'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("label: 'Отменить'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("candidate.State === 'Failed'", StringComparison.Ordinal)).IsTrue();
@@ -57,9 +79,9 @@ public sealed class TranslationManagementPageTests
         await Assert.That(page.Contains("label: 'Перевести'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("hasSelection()", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("if (hasSelection())", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(page.Contains("checkbox.type = 'checkbox'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("<label><input data-field=\"selection\" type=\"checkbox\" />", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("checkbox.className = 'emby-checkbox'", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(page.Contains("selectionLabel.appendChild(checkbox)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("row.querySelector('[data-field=\"selection\"]')", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("style=\"display: none\"", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("id=\"BulkActionBar\" style=\"display: flex;", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.IndexOf("id=\"BulkActions\"", StringComparison.Ordinal)).IsLessThan(page.IndexOf("id=\"ClearSelection\"", StringComparison.Ordinal));
@@ -70,6 +92,7 @@ public sealed class TranslationManagementPageTests
         await Assert.That(page.Contains("EpisodeCandidates", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("row.insertCell().appendChild(button)", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("addEventListener('pagehide'", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(page.Contains("clearInterval(VotManagement.timer)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("clearInterval(VotManagement.jobsTimer)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("clearInterval(VotManagement.candidatesTimer)", StringComparison.Ordinal)).IsTrue();
     }
 }

@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.VOT.Tests;
 public sealed class TranslationCoordinatorTests
 {
     [Test]
-    public async Task GetCurrentJobsAsync_ReturnsQueuedProcessingAndFailedJobs()
+    public async Task GetCurrentJobsAsync_ReturnsQueuedProcessingAndCompletedJobsOnly()
     {
         var configurationPath = CreateTemporaryConfigurationPath();
         try
@@ -27,16 +27,19 @@ public sealed class TranslationCoordinatorTests
             var processing = CreateJob(TranslationJobState.Processing);
             var failed = CreateJob(TranslationJobState.Failed);
             var cancelled = CreateJob(TranslationJobState.Cancelled);
+            var completed = CreateJob(TranslationJobState.Completed);
             await store.AddAsync(queued, CancellationToken.None);
             await store.AddAsync(processing, CancellationToken.None);
             await store.AddAsync(failed, CancellationToken.None);
             await store.AddAsync(cancelled, CancellationToken.None);
-            await store.AddAsync(CreateJob(TranslationJobState.Completed), CancellationToken.None);
+            await store.AddAsync(completed, CancellationToken.None);
             var coordinator = CreateCoordinator(store);
 
             var jobs = await coordinator.GetCurrentJobsAsync(CancellationToken.None);
+            var allJobs = await coordinator.GetAllJobsAsync(CancellationToken.None);
 
-            await Assert.That(jobs.Select(job => job.Id).ToArray()).IsEquivalentTo([queued.Id, processing.Id, failed.Id, cancelled.Id]);
+            await Assert.That(jobs.Select(job => job.Id).ToArray()).IsEquivalentTo([queued.Id, processing.Id, completed.Id]);
+            await Assert.That(allJobs.Select(job => job.Id).ToArray()).IsEquivalentTo([queued.Id, processing.Id, failed.Id, cancelled.Id, completed.Id]);
         }
         finally
         {
@@ -96,20 +99,24 @@ public sealed class TranslationCoordinatorTests
     }
 
     [Test]
-    public async Task RemoveAsync_RemovesFailedJobAndRejectsQueuedJob()
+    public async Task RemoveAsync_RemovesFailedAndCompletedJobsAndRejectsQueuedJob()
     {
         var configurationPath = CreateTemporaryConfigurationPath();
         try
         {
             using var store = CreateStore(configurationPath);
             var failed = CreateJob(TranslationJobState.Failed);
+            var completed = CreateJob(TranslationJobState.Completed);
             var queued = CreateJob(TranslationJobState.Queued);
             await store.AddAsync(failed, CancellationToken.None);
+            await store.AddAsync(completed, CancellationToken.None);
             await store.AddAsync(queued, CancellationToken.None);
             var coordinator = CreateCoordinator(store);
 
             await coordinator.RemoveAsync(failed.Id, CancellationToken.None);
+            await coordinator.RemoveAsync(completed.Id, CancellationToken.None);
             await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNull();
+            await Assert.That(await store.GetAsync(completed.Id, CancellationToken.None)).IsNull();
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await coordinator.RemoveAsync(queued.Id, CancellationToken.None));
         }

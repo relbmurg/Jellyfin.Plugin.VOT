@@ -20,11 +20,18 @@ public interface ITranslationCoordinator
     Task<TranslationJob> EnqueueAsync(TranslationRequest request, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets queued, processing, and failed translation jobs.
+    /// Gets queued, processing, and completed translation jobs.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>Jobs that are active or can be retried.</returns>
+    /// <returns>Active and successfully completed jobs.</returns>
     Task<IReadOnlyList<TranslationJob>> GetCurrentJobsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets all translation jobs, including failed and cancelled jobs.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>All translation jobs.</returns>
+    Task<IReadOnlyList<TranslationJob>> GetAllJobsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets translation jobs for a media library item.
@@ -59,7 +66,7 @@ public interface ITranslationCoordinator
     Task CancelAsync(Guid jobId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Removes a failed or cancelled translation job.
+    /// Removes a failed, cancelled, or completed translation job.
     /// </summary>
     /// <param name="jobId">The identifier of the job to remove.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

@@ -75,8 +75,14 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
     {
         var jobs = await _jobStore.GetAllAsync(cancellationToken).ConfigureAwait(false);
         return jobs
-            .Where(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Failed or TranslationJobState.Cancelled)
+            .Where(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Completed)
             .ToArray();
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<TranslationJob>> GetAllJobsAsync(CancellationToken cancellationToken)
+    {
+        return _jobStore.GetAllAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -153,9 +159,9 @@ public sealed class TranslationCoordinator : ITranslationCoordinator
 
         var job = await _jobStore.GetAsync(jobId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Translation job {jobId} was not found.");
-        if (job.State is not (TranslationJobState.Failed or TranslationJobState.Cancelled))
+        if (job.State is not (TranslationJobState.Failed or TranslationJobState.Cancelled or TranslationJobState.Completed))
         {
-            throw new InvalidOperationException($"Translation job {jobId} is active or completed and cannot be removed.");
+            throw new InvalidOperationException($"Translation job {jobId} is active and cannot be removed.");
         }
 
         if (!await _jobStore.TryRemoveAsync(jobId, cancellationToken).ConfigureAwait(false))

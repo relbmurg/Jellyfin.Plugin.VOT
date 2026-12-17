@@ -232,7 +232,7 @@ public sealed class FileTranslationJobStore : ITranslationJobStore, IDisposable
         {
             var jobs = await LoadJobsAsync(cancellationToken).ConfigureAwait(false);
             var index = jobs.FindIndex(job => job.Id == jobId);
-            if (index < 0 || jobs[index].State is not (TranslationJobState.Failed or TranslationJobState.Cancelled))
+            if (index < 0 || jobs[index].State is not (TranslationJobState.Failed or TranslationJobState.Cancelled or TranslationJobState.Completed))
             {
                 return false;
             }

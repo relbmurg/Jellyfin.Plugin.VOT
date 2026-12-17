@@ -41,7 +41,7 @@ public sealed class FileTranslationJobStoreTests
     }
 
     [Test]
-    public async Task TryRemoveAsync_RemovesOnlyFailedOrCancelledJob()
+    public async Task TryRemoveAsync_RemovesOnlyTerminalJobs()
     {
         var configurationPath = CreateTemporaryConfigurationPath();
         try
@@ -50,17 +50,21 @@ public sealed class FileTranslationJobStoreTests
             var itemId = Guid.NewGuid();
             var failed = CreateJob(itemId) with { State = TranslationJobState.Failed };
             var cancelled = CreateJob(itemId) with { State = TranslationJobState.Cancelled };
+            var completed = CreateJob(itemId) with { State = TranslationJobState.Completed };
             var queued = CreateJob(itemId);
             await store.AddAsync(failed, CancellationToken.None);
             await store.AddAsync(cancelled, CancellationToken.None);
+            await store.AddAsync(completed, CancellationToken.None);
             await store.AddAsync(queued, CancellationToken.None);
 
             await Assert.That(await store.TryRemoveAsync(failed.Id, CancellationToken.None)).IsTrue();
             await Assert.That(await store.TryRemoveAsync(cancelled.Id, CancellationToken.None)).IsTrue();
+            await Assert.That(await store.TryRemoveAsync(completed.Id, CancellationToken.None)).IsTrue();
             await Assert.That(await store.TryRemoveAsync(queued.Id, CancellationToken.None)).IsFalse();
 
             await Assert.That(await store.GetAsync(failed.Id, CancellationToken.None)).IsNull();
             await Assert.That(await store.GetAsync(cancelled.Id, CancellationToken.None)).IsNull();
+            await Assert.That(await store.GetAsync(completed.Id, CancellationToken.None)).IsNull();
             await Assert.That((await store.GetAsync(queued.Id, CancellationToken.None))?.State).IsEqualTo(TranslationJobState.Queued);
         }
         finally

@@ -87,7 +87,7 @@ public sealed class TranslationCandidateQueryTests
         mediaSource.GetAudioTracksAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<MediaAudioTrack>>([new MediaAudioTrack(0, "en", true)]));
         var coordinator = Substitute.For<ITranslationCoordinator>();
-        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>())
+        coordinator.GetAllJobsAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([]));
         var configuration = new PluginConfiguration
         {
@@ -137,7 +137,7 @@ public sealed class TranslationCandidateQueryTests
             Guid.NewGuid(),
             new TranslationRequest(movie.Id, "en", "ru", TranslationTrigger.UserRequested),
             TranslationJobState.Failed);
-        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([failed]));
+        coordinator.GetAllJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([failed]));
 
         var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
 
@@ -156,7 +156,7 @@ public sealed class TranslationCandidateQueryTests
             Guid.NewGuid(),
             new TranslationRequest(movie.Id, "auto", "ru", TranslationTrigger.UserRequested),
             TranslationJobState.Cancelled);
-        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([cancelled]));
+        coordinator.GetAllJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([cancelled]));
 
         var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
 
@@ -167,25 +167,35 @@ public sealed class TranslationCandidateQueryTests
     }
 
     [Test]
-    public async Task GetCandidatesAsync_ExcludesTargetLanguageWithoutJobAndReportsActiveJob()
+    public async Task GetCandidatesAsync_ExcludesQueuedProcessingAndCompletedJobsFromCandidateList()
     {
         var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
-        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
-        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie);
-        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "en", true), new MediaAudioTrack(1, "ru", false));
-
-        var excluded = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+        var queuedMovie = CreateMovie(Path.Combine(root, "Queued.mkv"), "Queued");
+        var processingMovie = CreateMovie(Path.Combine(root, "Processing.mkv"), "Processing");
+        var completedMovie = CreateMovie(Path.Combine(root, "Completed.mkv"), "Completed");
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, queuedMovie, processingMovie, completedMovie);
+        SetTracks(mediaSource, queuedMovie.Id, new MediaAudioTrack(0, "en", true));
+        SetTracks(mediaSource, processingMovie.Id, new MediaAudioTrack(0, "en", true));
+        SetTracks(mediaSource, completedMovie.Id, new MediaAudioTrack(0, "en", true));
         var queued = new TranslationJob(
             Guid.NewGuid(),
-            new TranslationRequest(movie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            new TranslationRequest(queuedMovie.Id, "en", "ru", TranslationTrigger.UserRequested),
             TranslationJobState.Queued);
-        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([queued]));
+        var processing = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(processingMovie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Processing);
+        var completed = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(completedMovie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Completed);
+        coordinator.GetAllJobsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([queued, processing, completed]));
 
-        var included = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
+        var result = await query.GetCandidatesAsync("Movie", null, null, 1, 10, configuration, CancellationToken.None);
 
-        await Assert.That(excluded.TotalCount).IsEqualTo(0);
-        await Assert.That(included.Items.Single().State).IsEqualTo("Queued");
-        await Assert.That(included.Items.Single().JobId).IsEqualTo(queued.Id);
+        await Assert.That(result.TotalCount).IsEqualTo(0);
+        await Assert.That(result.Items).IsEmpty();
     }
 
     [Test]
@@ -220,7 +230,7 @@ public sealed class TranslationCandidateQueryTests
         libraryManager.GetItemList(Arg.Any<InternalItemsQuery>()).Returns(items);
         var mediaSource = Substitute.For<ITranslationMediaSource>();
         var coordinator = Substitute.For<ITranslationCoordinator>();
-        coordinator.GetCurrentJobsAsync(Arg.Any<CancellationToken>())
+        coordinator.GetAllJobsAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([]));
         var configuration = new PluginConfiguration
         {

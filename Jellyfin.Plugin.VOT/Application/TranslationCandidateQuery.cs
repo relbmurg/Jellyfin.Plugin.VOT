@@ -104,7 +104,7 @@ public sealed class TranslationCandidateQuery
                         AncestorIds = allowedLibraryIds
                     })
                 .ToArray();
-        var jobs = await _translationCoordinator.GetCurrentJobsAsync(cancellationToken).ConfigureAwait(false);
+        var jobs = await _translationCoordinator.GetAllJobsAsync(cancellationToken).ConfigureAwait(false);
         var jobsByItem = jobs
             .GroupBy(job => job.ItemId)
             .ToDictionary(
@@ -133,6 +133,12 @@ public sealed class TranslationCandidateQuery
                 continue;
             }
 
+            jobsByItem.TryGetValue(item.Id, out var job);
+            if (job is { State: TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Completed })
+            {
+                continue;
+            }
+
             IReadOnlyList<MediaAudioTrack> tracks;
             try
             {
@@ -155,7 +161,6 @@ public sealed class TranslationCandidateQuery
                 continue;
             }
 
-            jobsByItem.TryGetValue(item.Id, out var job);
             if (job is null && tracks.Any(track => TranslationLanguageMatcher.Matches(track.Language, configuration.TargetLanguage)))
             {
                 continue;

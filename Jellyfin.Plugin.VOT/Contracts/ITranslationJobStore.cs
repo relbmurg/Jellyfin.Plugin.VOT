@@ -83,7 +83,7 @@ public interface ITranslationJobStore
     Task<bool> TryUpdateAsync(TranslationJob job, TranslationJobState expectedState, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Removes a failed or cancelled translation job atomically.
+    /// Removes a failed, cancelled, or completed translation job atomically.
     /// </summary>
     /// <param name="jobId">The identifier of the job to remove.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

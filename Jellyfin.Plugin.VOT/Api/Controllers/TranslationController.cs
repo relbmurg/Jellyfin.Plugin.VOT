@@ -43,10 +43,10 @@ public sealed class TranslationController : ControllerBase
     }
 
     /// <summary>
-    /// Gets queued, processing, and failed translation jobs.
+    /// Gets active, failed, cancelled, and completed translation jobs.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>Jobs that are active or can be retried.</returns>
+    /// <returns>Jobs that are active or available for history actions.</returns>
     [HttpGet("Jobs")]
     public async Task<ActionResult<IReadOnlyList<TranslationJobSummary>>> GetCurrentJobs(CancellationToken cancellationToken)
     {
@@ -255,7 +255,7 @@ public sealed class TranslationController : ControllerBase
     }
 
     /// <summary>
-    /// Removes a failed or cancelled translation job.
+    /// Removes a failed, cancelled, or completed translation job.
     /// </summary>
     /// <param name="jobId">The translation job identifier.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>

@@ -10,6 +10,21 @@
             <div class="content-primary">
                 <h1>Управление переводами</h1>
                 <p>Показаны только фильмы и эпизоды в разрешённых каталогах с подходящей дорожкой оригинала.</p>
+
+                <h2>Задания и история</h2>
+                <div id="Jobs" style="width: 100%; overflow-x: auto"></div>
+                <div id="JobBulkActionBar" style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap">
+                    <div id="JobBulkActions" aria-live="polite" style="display: flex; align-items: center; gap: 0.5em"></div>
+                    <button id="ClearJobSelection" is="emby-button" type="button" class="raised emby-button" style="display: none">
+                        <span>Снять выделение</span>
+                    </button>
+                </div>
+                <button id="RefreshJobs" is="emby-button" type="button" class="raised emby-button">
+                    <span>Обновить задания</span>
+                </button>
+                <span id="JobsStatus" role="status" aria-live="polite"></span>
+
+                <h2>Кандидаты на перевод</h2>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="CandidateLibrary">Библиотека</label>
                     <select id="CandidateLibrary" is="emby-select" class="emby-select">
@@ -29,7 +44,6 @@
                 </button>
                 <span id="CandidatePageStatus" role="status" aria-live="polite"></span>
 
-                <h2>Список переводов</h2>
                 <p id="CandidateStatus" role="status" aria-live="polite"></p>
                 <div id="Candidates" style="width: 100%; overflow-x: auto"></div>
                 <div id="CandidatesPager" style="display: none">
@@ -47,6 +61,55 @@
                         <span>Снять выделение</span>
                     </button>
                 </div>
+
+                <template id="JobsTableTemplate">
+                    <table class="tbl jobs vot-active-jobs-table" style="width: 100%; min-width: 36rem; border: 1px solid rgba(127, 127, 127, 0.6); border-collapse: collapse">
+                        <thead>
+                            <tr>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700"></th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Название</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Языки</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </template>
+                <template id="JobRowTemplate">
+                    <tr>
+                        <td style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left">
+                            <label><input data-field="selection" type="checkbox" /></label>
+                        </td>
+                        <td data-field="itemName" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="languages" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="state" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                    </tr>
+                </template>
+                <template id="CandidatesTableTemplate">
+                    <table class="tbl jobs vot-candidates-table" style="width: 100%; min-width: 42rem; border: 1px solid rgba(127, 127, 127, 0.6); border-collapse: collapse">
+                        <thead>
+                            <tr>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700"></th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Название</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Библиотека</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Языки</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </template>
+                <template id="CandidateRowTemplate">
+                    <tr>
+                        <td style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left">
+                            <label><input data-field="selection" type="checkbox" /></label>
+                        </td>
+                        <td data-field="title" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="library" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="languages" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="state" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                    </tr>
+                </template>
             </div>
         </div>
         <script type="text/javascript">
@@ -56,8 +119,11 @@
                 page: 1,
                 total: 0,
                 selected: Object.create(null),
-                timer: null,
+                selectedJobs: Object.create(null),
+                jobsTimer: null,
+                candidatesTimer: null,
                 loading: false,
+                loadingJobs: false,
                 visible: false
             };
 
@@ -81,6 +147,143 @@
                 });
 
                 return api('GET', 'Candidates?' + query.toString());
+            }
+
+            function renderJobs(jobs) {
+                var box = document.querySelector('#Jobs');
+                var status = document.querySelector('#JobsStatus');
+                var visibleJobs = jobs.filter(function (job) {
+                    return job.State === 'Queued' || job.State === 'Processing' || job.State === 'Completed';
+                });
+                var visibleJobIds = Object.create(null);
+                visibleJobs.forEach(function (job) {
+                    visibleJobIds[job.Id] = true;
+                });
+                Object.keys(VotManagement.selectedJobs).forEach(function (jobId) {
+                    if (!visibleJobIds[jobId]) {
+                        delete VotManagement.selectedJobs[jobId];
+                    }
+                });
+
+                box.replaceChildren();
+                status.textContent = visibleJobs.length ? '' : 'Нет заданий в очереди, обработке или выполненных.';
+                if (!visibleJobs.length) {
+                    renderJobBulkActions();
+                    return;
+                }
+
+                var table = document.querySelector('#JobsTableTemplate').content.firstElementChild.cloneNode(true);
+                var body = table.querySelector('tbody');
+                visibleJobs.forEach(function (job) {
+                    var row = document.querySelector('#JobRowTemplate').content.firstElementChild.cloneNode(true);
+                    var checkbox = row.querySelector('[data-field="selection"]');
+                    checkbox.dataset.jobId = job.Id;
+                    checkbox.setAttribute('aria-label', 'Выбрать задание: ' + (job.ItemName || job.ItemId));
+                    checkbox.checked = Boolean(VotManagement.selectedJobs[job.Id]);
+                    checkbox.addEventListener('change', function () {
+                        if (checkbox.checked) {
+                            VotManagement.selectedJobs[job.Id] = job;
+                        } else {
+                            delete VotManagement.selectedJobs[job.Id];
+                        }
+                        renderJobBulkActions();
+                    });
+                    row.querySelector('[data-field="itemName"]').textContent = job.ItemName || job.ItemId;
+                    row.querySelector('[data-field="languages"]').textContent = job.SourceLanguage + ' → ' + job.TargetLanguage;
+                    row.querySelector('[data-field="state"]').textContent = job.State === 'Queued'
+                        ? 'В очереди'
+                        : job.State === 'Processing' ? 'Выполняется' : 'Выполнено';
+                    body.appendChild(row);
+                });
+
+                box.appendChild(table);
+                renderJobBulkActions();
+            }
+
+            function renderJobBulkActions() {
+                var box = document.querySelector('#JobBulkActions');
+                var selectedJobs = Object.keys(VotManagement.selectedJobs).map(function (jobId) {
+                    return VotManagement.selectedJobs[jobId];
+                });
+                var queuedJobs = selectedJobs.filter(function (job) { return job.State === 'Queued'; });
+                var processingJobs = selectedJobs.filter(function (job) { return job.State === 'Processing'; });
+                var cancellableJobs = queuedJobs.concat(processingJobs);
+                var completedJobs = selectedJobs.filter(function (job) { return job.State === 'Completed'; });
+
+                function appendActionButton(label, jobs, action, confirmMessage) {
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.textContent = label + ' (' + jobs.length + ')';
+                    button.addEventListener('click', function () {
+                        if (confirmMessage && !window.confirm(confirmMessage)) {
+                            return;
+                        }
+                        runJobBulkAction(jobs, action);
+                    });
+                    box.appendChild(button);
+                }
+
+                box.replaceChildren();
+                if (cancellableJobs.length) {
+                    appendActionButton('Отменить', cancellableJobs, 'cancel');
+                }
+                if (completedJobs.length) {
+                    appendActionButton('Удалить', completedJobs, 'delete', 'Удалить выбранные выполненные задания из истории?');
+                }
+                document.querySelector('#ClearJobSelection').style.display = selectedJobs.length ? '' : 'none';
+            }
+
+            function runJobBulkAction(jobs, action) {
+                Array.prototype.forEach.call(document.querySelectorAll('#JobBulkActions button'), function (button) {
+                    button.disabled = true;
+                });
+                var status = document.querySelector('#JobsStatus');
+                status.textContent = action === 'delete' ? 'Удаление выбранных заданий…' : 'Отмена выбранных заданий…';
+
+                Promise.all(jobs.map(function (job) {
+                    var path = 'Jobs/' + encodeURIComponent(job.Id) + (action === 'cancel' ? '/Cancel' : '');
+                    return api(action === 'cancel' ? 'POST' : 'DELETE', path)
+                        .then(function () {
+                            return { job: job, succeeded: true };
+                        }, function (error) {
+                            return { job: job, succeeded: false, error: error };
+                        });
+                })).then(function (results) {
+                    var failures = results.filter(function (result) { return !result.succeeded; });
+                    results.filter(function (result) { return result.succeeded; }).forEach(function (result) {
+                        delete VotManagement.selectedJobs[result.job.Id];
+                    });
+                    renderJobBulkActions();
+
+                    if (failures.length) {
+                        status.textContent = 'Выполнено: ' + (results.length - failures.length) + ', ошибок: ' + failures.length + '.';
+                    } else {
+                        status.textContent = '';
+                    }
+                    return Promise.all([loadJobs(), loadCandidates()]);
+                });
+            }
+
+            function loadJobs() {
+                if (VotManagement.loadingJobs) {
+                    return Promise.resolve();
+                }
+
+                VotManagement.loadingJobs = true;
+                document.querySelector('#JobsStatus').textContent = 'Обновление заданий…';
+                return api('GET', 'Jobs')
+                    .then(renderJobs)
+                    .catch(function (error) {
+                        var code = error && (error.status || (error.response && error.response.status));
+                        document.querySelector('#JobsStatus').textContent = code === 401 || code === 403
+                            ? 'Доступ к заданиям разрешён только администраторам.'
+                            : 'Не удалось загрузить список заданий.';
+                        document.querySelector('#Jobs').replaceChildren();
+                    })
+                    .finally(function () {
+                        VotManagement.loadingJobs = false;
+                    });
             }
 
             function hasSelection() {
@@ -196,7 +399,7 @@
                     }
 
                     document.querySelector('#CandidatePageStatus').textContent = '';
-                    loadCandidates();
+                    Promise.all([loadCandidates(), loadJobs()]);
                 });
             }
 
@@ -224,36 +427,12 @@
                     return;
                 }
 
-                var table = document.createElement('table');
-                table.className = 'tbl jobs vot-candidates-table';
-                table.style.width = '100%';
-                table.style.minWidth = '42rem';
-                table.style.border = '1px solid rgba(127, 127, 127, 0.6)';
-                table.style.borderCollapse = 'collapse';
-
-                var header = table.createTHead().insertRow();
-                ['', 'Название', 'Библиотека', 'Языки', 'Состояние'].forEach(function (name) {
-                    var cell = document.createElement('th');
-                    cell.textContent = name;
-                    cell.style.padding = '0.75em 1em';
-                    cell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
-                    cell.style.textAlign = 'left';
-                    cell.style.backgroundColor = 'rgba(127, 127, 127, 0.24)';
-                    cell.style.fontWeight = '700';
-                    header.appendChild(cell);
-                });
-
-                var body = table.createTBody();
+                var table = document.querySelector('#CandidatesTableTemplate').content.firstElementChild.cloneNode(true);
+                var body = table.querySelector('tbody');
 
                 result.Items.forEach(function (candidate) {
-                    var row = body.insertRow();
-                    var selectionCell = row.insertCell();
-                    selectionCell.style.padding = '0.75em 1em';
-                    selectionCell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
-                    selectionCell.style.textAlign = 'left';
-                    var selectionLabel = document.createElement('label');
-                    var checkbox = document.createElement('input');
-                    checkbox.type = 'checkbox';
+                    var row = document.querySelector('#CandidateRowTemplate').content.firstElementChild.cloneNode(true);
+                    var checkbox = row.querySelector('[data-field="selection"]');
                     checkbox.dataset.itemId = candidate.ItemId;
                     checkbox.setAttribute('aria-label', 'Выбрать: ' + candidate.Name);
                     checkbox.checked = Boolean(VotManagement.selected[candidate.ItemId]);
@@ -266,8 +445,6 @@
                         }
                         renderBulkActions();
                     });
-                    selectionLabel.appendChild(checkbox);
-                    selectionCell.appendChild(selectionLabel);
 
                     var title = candidate.Name;
                     if (candidate.MediaType === 'Episode') {
@@ -277,18 +454,10 @@
                             + ': ' + title;
                     }
 
-                    [title, candidate.LibraryName, candidate.SourceLanguage + ' → ' + candidate.TargetLanguage].forEach(function (text) {
-                        var cell = row.insertCell();
-                        cell.textContent = text;
-                        cell.style.padding = '0.75em 1em';
-                        cell.style.border = '1px solid rgba(127, 127, 127, 0.45)';
-                        cell.style.textAlign = 'left';
-                    });
-
-                    var state = row.insertCell();
-                    state.style.padding = '0.75em 1em';
-                    state.style.border = '1px solid rgba(127, 127, 127, 0.45)';
-                    state.style.textAlign = 'left';
+                    row.querySelector('[data-field="title"]').textContent = title;
+                    row.querySelector('[data-field="library"]').textContent = candidate.LibraryName;
+                    row.querySelector('[data-field="languages"]').textContent = candidate.SourceLanguage + ' → ' + candidate.TargetLanguage;
+                    var state = row.querySelector('[data-field="state"]');
                     state.textContent = ({
                         Available: 'Доступно',
                         Queued: 'В очереди',
@@ -299,6 +468,7 @@
                     if (candidate.FailureReason) {
                         state.title = candidate.FailureReason;
                     }
+                    body.appendChild(row);
                 });
 
                 box.appendChild(table);
@@ -324,6 +494,15 @@
 
                 return candidatesApi(VotManagement.page)
                     .then(function (result) {
+                        var pages = Math.max(1, Math.ceil(result.TotalCount / VotManagement.pageSize));
+                        if (VotManagement.page > pages) {
+                            VotManagement.page = pages;
+                            return candidatesApi(VotManagement.page).then(function (adjustedResult) {
+                                render(adjustedResult);
+                                document.querySelector('#CandidatePageStatus').textContent = '';
+                            });
+                        }
+
                         render(result);
                         document.querySelector('#CandidatePageStatus').textContent = '';
                     })
@@ -382,9 +561,17 @@
                 .addEventListener('pageshow', function () {
                     VotManagement.visible = true;
                     loadLibraries().then(loadCandidates);
+                    loadJobs();
 
-                    if (!VotManagement.timer) {
-                        VotManagement.timer = setInterval(function () {
+                    if (!VotManagement.jobsTimer) {
+                        VotManagement.jobsTimer = setInterval(function () {
+                            if (VotManagement.visible) {
+                                loadJobs();
+                            }
+                        }, 10 * 1000);
+                    }
+                    if (!VotManagement.candidatesTimer) {
+                        VotManagement.candidatesTimer = setInterval(function () {
                             if (VotManagement.visible) {
                                 loadCandidates();
                             }
@@ -396,9 +583,13 @@
                 .addEventListener('pagehide', function () {
                     VotManagement.visible = false;
 
-                    if (VotManagement.timer) {
-                        clearInterval(VotManagement.timer);
-                        VotManagement.timer = null;
+                    if (VotManagement.jobsTimer) {
+                        clearInterval(VotManagement.jobsTimer);
+                        VotManagement.jobsTimer = null;
+                    }
+                    if (VotManagement.candidatesTimer) {
+                        clearInterval(VotManagement.candidatesTimer);
+                        VotManagement.candidatesTimer = null;
                     }
                 });
 
@@ -406,6 +597,8 @@
                 .addEventListener('click', applyFilters);
             document.querySelector('#RefreshCandidates')
                 .addEventListener('click', loadCandidates);
+            document.querySelector('#RefreshJobs')
+                .addEventListener('click', loadJobs);
             document.querySelector('#CandidateLibrary')
                 .addEventListener('change', applyFilters);
             document.querySelector('#CandidateSearch')
@@ -420,6 +613,12 @@
                     VotManagement.selected = Object.create(null);
                     renderBulkActions();
                     loadCandidates();
+                });
+            document.querySelector('#ClearJobSelection')
+                .addEventListener('click', function () {
+                    VotManagement.selectedJobs = Object.create(null);
+                    renderJobBulkActions();
+                    loadJobs();
                 });
 
             document.querySelector('#CandidatesPrevious')
