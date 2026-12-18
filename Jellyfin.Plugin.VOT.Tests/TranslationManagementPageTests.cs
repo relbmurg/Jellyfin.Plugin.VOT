@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using Jellyfin.Plugin.VOT;
+using Jellyfin.Plugin.VOT.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Model.Serialization;
 using NSubstitute;
@@ -103,5 +104,24 @@ public sealed class TranslationManagementPageTests
         await Assert.That(page.Contains("clearInterval(VotManagement.jobsTimer)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("candidatesTimer", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("loadCandidates(true)", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [Test]
+    public async Task ConfigPage_ExposesStorageSelectionAndYandexDeviceAuthorization()
+    {
+        using var stream = typeof(Plugin).Assembly.GetManifestResourceStream(
+            "Jellyfin.Plugin.VOT.Configuration.configPage.html")
+            ?? throw new InvalidOperationException("The plugin configuration page resource was not embedded.");
+        using var reader = new StreamReader(stream);
+        var page = await reader.ReadToEndAsync();
+
+        await Assert.That(page.Contains("id=\"TemporaryStorageProvider\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("value=\"GoogleDrive\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("value=\"YandexDisk\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("VOT/YandexDisk/", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("id=\"ConnectYandexDisk\"", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("id=\"YandexDeviceCode\"", StringComparison.Ordinal)).IsTrue();
+
+        await Assert.That(new PluginConfiguration().TemporaryStorageProvider).IsEqualTo("GoogleDrive");
     }
 }

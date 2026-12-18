@@ -17,9 +17,15 @@ public class PluginConfiguration : BasePluginConfiguration
     {
         SourceLanguage = TranslationLanguages.Automatic;
         OriginalAudioVolumeDuringTranslationPercent = 20;
+        TemporaryStorageProvider = TemporaryStorageProviders.GoogleDrive;
         LibraryScopes = [];
         TranslateWhenMediaAdded = true;
     }
+
+    /// <summary>
+    /// Gets or sets the cloud provider used for temporary translation media.
+    /// </summary>
+    public string TemporaryStorageProvider { get; set; }
 
     /// <summary>
     /// Gets or sets the default source language used for translation requests.

@@ -24,6 +24,14 @@
                         </select>
                         <div class="fieldDescription">Для выбранного языка используется дорожка по умолчанию или первая доступная. В автоматическом режиме выбирается поддерживаемая дорожка по умолчанию, иначе первая дорожка на поддерживаемом языке.</div>
                     </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="TemporaryStorageProvider">Временное хранилище для перевода</label>
+                        <select id="TemporaryStorageProvider" name="TemporaryStorageProvider" is="emby-select" class="emby-select" required>
+                            <option value="GoogleDrive">Google Drive</option>
+                            <option value="YandexDisk">Яндекс.Диск</option>
+                        </select>
+                        <div class="fieldDescription">Лёгкая копия видео временно загружается в выбранное хранилище, публикуется для Yandex VOT, а затем ссылка отзывается и файл удаляется.</div>
+                    </div>
                     <h3>Автоматический перевод</h3>
                     <div class="checkboxContainer">
                         <label>
@@ -84,13 +92,39 @@
                     <p>Откройте <a id="GoogleVerificationLink" target="_blank" rel="noopener noreferrer"></a> и введите код:</p>
                     <strong id="GoogleDeviceCode"></strong>
                 </div>
+
+                <h2>Подключение Яндекс.Диска</h2>
+                <p>Создайте приложение для доступа к API в <a href="https://oauth.yandex.com/" target="_blank" rel="noopener noreferrer">Яндекс OAuth</a> и включите права на папку приложения на Диске и информацию о Диске. Публичный callback URL не требуется: подтвердите доступ кодом на странице Яндекса.</p>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="YandexClientId">Yandex OAuth Client ID</label>
+                    <input id="YandexClientId" type="text" is="emby-input" autocomplete="off" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="YandexClientSecret">Yandex OAuth Client secret</label>
+                    <input id="YandexClientSecret" type="password" is="emby-input" autocomplete="new-password" />
+                    <div class="fieldDescription">Client secret и токены хранятся зашифрованными на сервере и не возвращаются браузеру.</div>
+                </div>
+                <div>
+                    <button id="SaveYandexCredentials" is="emby-button" type="button" class="raised button-submit emby-button">
+                        <span>Сохранить OAuth данные</span>
+                    </button>
+                    <button id="ConnectYandexDisk" is="emby-button" type="button" class="raised emby-button">
+                        <span>Подключить Яндекс.Диск</span>
+                    </button>
+                </div>
+                <p id="YandexDiskStatus" role="status"></p>
+                <div id="YandexDeviceCodeContainer" style="display:none">
+                    <p>Откройте <a id="YandexVerificationLink" target="_blank" rel="noopener noreferrer"></a> и введите код:</p>
+                    <strong id="YandexDeviceCode"></strong>
+                </div>
             </div>
         </div>
         <script type="text/javascript">
             // @ts-nocheck
             var VotConfig = {
                 pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f',
-                googleStatusTimer: null
+                googleStatusTimer: null,
+                yandexStatusTimer: null
             };
 
             function translationApi(method, path) {
@@ -168,6 +202,16 @@
                     .then(response => response.status === 204 ? null : response.json());
             }
 
+            function yandexApi(method, path, data) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/YandexDisk/' + path),
+                    data: data ? JSON.stringify(data) : undefined,
+                    contentType: 'application/json'
+                })
+                    .then(response => response.status === 204 ? null : response.json());
+            }
+
             function showGoogleStatus(status) {
                 document.querySelector('#GoogleDriveStatus').textContent = status.Message ||
                     (status.IsAuthorized ? 'Google Drive подключён.' : status.IsConfigured ? 'OAuth данные сохранены.' : 'Google Drive не подключён.');
@@ -194,6 +238,32 @@
                 });
             }
 
+            function showYandexStatus(status) {
+                document.querySelector('#YandexDiskStatus').textContent = status.Message ||
+                    (status.IsAuthorized ? 'Яндекс.Диск подключён.' : status.IsConfigured ? 'OAuth данные сохранены.' : 'Яндекс.Диск не подключён.');
+                if (status.ClientId) {
+                    document.querySelector('#YandexClientId').value = status.ClientId;
+                }
+                document.querySelector('#YandexDeviceCodeContainer').style.display = status.IsPending ? '' : 'none';
+                if (status.IsPending) {
+                    var link = document.querySelector('#YandexVerificationLink');
+                    link.href = status.VerificationUrl;
+                    link.textContent = status.VerificationUrl;
+                    document.querySelector('#YandexDeviceCode').textContent = status.UserCode;
+                }
+
+                if (!status.IsPending && VotConfig.yandexStatusTimer) {
+                    clearInterval(VotConfig.yandexStatusTimer);
+                    VotConfig.yandexStatusTimer = null;
+                }
+            }
+
+            function loadYandexStatus() {
+                yandexApi('GET', 'Status').then(showYandexStatus).catch(function () {
+                    document.querySelector('#YandexDiskStatus').textContent = 'Не удалось получить состояние Яндекс.Диска.';
+                });
+            }
+
             document.querySelector('#VotConfigPage')
                 .addEventListener('pageshow', function() {
                     Dashboard.showLoadingMsg();
@@ -210,9 +280,11 @@
                                 : 20;
                         document.querySelector('#TranslateWhenMediaAdded').checked = config.TranslateWhenMediaAdded !== false;
                         document.querySelector('#AutomaticallyScanLibrary').checked = config.AutomaticallyScanLibrary === true;
+                        document.querySelector('#TemporaryStorageProvider').value = config.TemporaryStorageProvider || 'GoogleDrive';
                         Dashboard.hideLoadingMsg();
                         loadLibraryScopes();
                         loadGoogleStatus();
+                        loadYandexStatus();
                     }).catch(function () {
                         Dashboard.hideLoadingMsg();
                     });
@@ -245,11 +317,39 @@
                     });
                 });
 
+            document.querySelector('#SaveYandexCredentials')
+                .addEventListener('click', function () {
+                    var credentials = {
+                        ClientId: document.querySelector('#YandexClientId').value.trim(),
+                        ClientSecret: document.querySelector('#YandexClientSecret').value
+                    };
+                    yandexApi('POST', 'Credentials', credentials).then(function () {
+                        document.querySelector('#YandexClientSecret').value = '';
+                        document.querySelector('#YandexDiskStatus').textContent = 'OAuth данные сохранены зашифрованными.';
+                        loadYandexStatus();
+                    }).catch(function () {
+                        document.querySelector('#YandexDiskStatus').textContent = 'Не удалось сохранить OAuth данные. Проверьте Client ID и Client secret.';
+                    });
+                });
+
+            document.querySelector('#ConnectYandexDisk')
+                .addEventListener('click', function () {
+                    yandexApi('POST', 'DeviceAuthorization').then(function (status) {
+                        showYandexStatus(status);
+                        if (status.IsPending) {
+                            VotConfig.yandexStatusTimer = setInterval(loadYandexStatus, 3000);
+                        }
+                    }).catch(function () {
+                        document.querySelector('#YandexDiskStatus').textContent = 'Не удалось начать подключение. Сначала сохраните OAuth данные Yandex.';
+                    });
+                });
+
             document.querySelector('#VotConfigForm')
                 .addEventListener('submit', function(e) {
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
                     config.SourceLanguage = document.querySelector('#SourceLanguage').value;
+                    config.TemporaryStorageProvider = document.querySelector('#TemporaryStorageProvider').value;
                     config.TranslateWhenMediaAdded = document.querySelector('#TranslateWhenMediaAdded').checked;
                     config.AutomaticallyScanLibrary = document.querySelector('#AutomaticallyScanLibrary').checked;
                     var scopesByLibrary = {};
