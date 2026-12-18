@@ -121,7 +121,6 @@
                 selected: Object.create(null),
                 selectedJobs: Object.create(null),
                 jobsTimer: null,
-                candidatesTimer: null,
                 loading: false,
                 loadingJobs: false,
                 visible: false
@@ -137,16 +136,19 @@
                 });
             }
 
-            function candidatesApi(page) {
-                var query = new URLSearchParams({
+            function candidateQuery(page) {
+                return new URLSearchParams({
                     type: 'All',
                     libraryId: document.querySelector('#CandidateLibrary').value,
                     search: document.querySelector('#CandidateSearch').value.trim(),
                     page: String(page),
                     pageSize: String(VotManagement.pageSize)
                 });
+            }
 
-                return api('GET', 'Candidates?' + query.toString());
+            function candidatesApi(page, refresh) {
+                var query = candidateQuery(page);
+                return api(refresh ? 'POST' : 'GET', 'Candidates' + (refresh ? '/Refresh' : '') + '?' + query.toString());
             }
 
             function renderJobs(jobs) {
@@ -261,7 +263,9 @@
                     } else {
                         status.textContent = '';
                     }
-                    return Promise.all([loadJobs(), loadCandidates()]);
+                    var candidateUpdates = results.filter(function (result) { return result.succeeded; })
+                        .map(function (result) { return updateCandidate(result.job.ItemId); });
+                    return Promise.all([loadJobs()].concat(candidateUpdates));
                 });
             }
 
@@ -374,7 +378,8 @@
                         });
                 })).then(function (results) {
                     var failures = results.filter(function (result) { return !result.succeeded; });
-                    results.filter(function (result) { return result.succeeded; }).forEach(function (result) {
+                    var succeeded = results.filter(function (result) { return result.succeeded; });
+                    succeeded.forEach(function (result) {
                         delete VotManagement.selected[result.candidate.ItemId];
                         Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
                             if (checkbox.dataset.itemId === result.candidate.ItemId) {
@@ -383,6 +388,7 @@
                         });
                     });
                     renderBulkActions();
+                    var candidateUpdates = succeeded.map(function (result) { return updateCandidate(result.candidate.ItemId); });
 
                     if (failures.length) {
                         var unauthorized = failures.some(function (result) {
@@ -395,11 +401,11 @@
                             + (unauthorized
                                 ? 'Действие доступно только администраторам.'
                                 : 'Проверьте подключение Google Drive и актуальность выбранного каталога.');
-                        return;
+                        return Promise.all([loadJobs()].concat(candidateUpdates));
                     }
 
                     document.querySelector('#CandidatePageStatus').textContent = '';
-                    Promise.all([loadCandidates(), loadJobs()]);
+                    return Promise.all([loadJobs()].concat(candidateUpdates));
                 });
             }
 
@@ -410,6 +416,49 @@
                 document.querySelector('#CandidatesPageLabel').textContent = 'Страница ' + VotManagement.page + ' из ' + pages;
                 document.querySelector('#CandidatesPrevious').disabled = VotManagement.page <= 1;
                 document.querySelector('#CandidatesNext').disabled = VotManagement.page >= pages;
+            }
+
+            function createCandidateRow(candidate, position) {
+                var row = document.querySelector('#CandidateRowTemplate').content.firstElementChild.cloneNode(true);
+                var checkbox = row.querySelector('[data-field="selection"]');
+                row.dataset.itemId = candidate.ItemId;
+                row.dataset.position = String(position);
+                checkbox.dataset.itemId = candidate.ItemId;
+                checkbox.setAttribute('aria-label', 'Выбрать: ' + candidate.Name);
+                checkbox.checked = Boolean(VotManagement.selected[candidate.ItemId]);
+                checkbox.disabled = VotManagement.loading;
+                checkbox.addEventListener('change', function () {
+                    if (checkbox.checked) {
+                        VotManagement.selected[candidate.ItemId] = candidate;
+                    } else {
+                        delete VotManagement.selected[candidate.ItemId];
+                    }
+                    renderBulkActions();
+                });
+
+                var title = candidate.Name;
+                if (candidate.MediaType === 'Episode') {
+                    title = (candidate.SeriesName || 'Сериал')
+                        + (candidate.SeasonNumber == null ? '' : ' · сезон ' + candidate.SeasonNumber)
+                        + (candidate.EpisodeNumber == null ? '' : ', серия ' + candidate.EpisodeNumber)
+                        + ': ' + title;
+                }
+
+                row.querySelector('[data-field="title"]').textContent = title;
+                row.querySelector('[data-field="library"]').textContent = candidate.LibraryName;
+                row.querySelector('[data-field="languages"]').textContent = candidate.SourceLanguage + ' → ' + candidate.TargetLanguage;
+                var state = row.querySelector('[data-field="state"]');
+                state.textContent = ({
+                    Available: 'Доступно',
+                    Queued: 'В очереди',
+                    Processing: 'Выполняется',
+                    Failed: 'Ошибка',
+                    Cancelled: 'Отменено'
+                })[candidate.State] || candidate.State;
+                if (candidate.FailureReason) {
+                    state.title = candidate.FailureReason;
+                }
+                return row;
             }
 
             function render(result) {
@@ -424,51 +473,15 @@
 
                 if (!result.Items.length) {
                     updatePaging();
+                    renderBulkActions();
                     return;
                 }
 
                 var table = document.querySelector('#CandidatesTableTemplate').content.firstElementChild.cloneNode(true);
                 var body = table.querySelector('tbody');
-
-                result.Items.forEach(function (candidate) {
-                    var row = document.querySelector('#CandidateRowTemplate').content.firstElementChild.cloneNode(true);
-                    var checkbox = row.querySelector('[data-field="selection"]');
-                    checkbox.dataset.itemId = candidate.ItemId;
-                    checkbox.setAttribute('aria-label', 'Выбрать: ' + candidate.Name);
-                    checkbox.checked = Boolean(VotManagement.selected[candidate.ItemId]);
-                    checkbox.disabled = VotManagement.loading;
-                    checkbox.addEventListener('change', function () {
-                        if (checkbox.checked) {
-                            VotManagement.selected[candidate.ItemId] = candidate;
-                        } else {
-                            delete VotManagement.selected[candidate.ItemId];
-                        }
-                        renderBulkActions();
-                    });
-
-                    var title = candidate.Name;
-                    if (candidate.MediaType === 'Episode') {
-                        title = (candidate.SeriesName || 'Сериал')
-                            + (candidate.SeasonNumber == null ? '' : ' · сезон ' + candidate.SeasonNumber)
-                            + (candidate.EpisodeNumber == null ? '' : ', серия ' + candidate.EpisodeNumber)
-                            + ': ' + title;
-                    }
-
-                    row.querySelector('[data-field="title"]').textContent = title;
-                    row.querySelector('[data-field="library"]').textContent = candidate.LibraryName;
-                    row.querySelector('[data-field="languages"]').textContent = candidate.SourceLanguage + ' → ' + candidate.TargetLanguage;
-                    var state = row.querySelector('[data-field="state"]');
-                    state.textContent = ({
-                        Available: 'Доступно',
-                        Queued: 'В очереди',
-                        Processing: 'Выполняется',
-                        Failed: 'Ошибка',
-                        Cancelled: 'Отменено'
-                    })[candidate.State] || candidate.State;
-                    if (candidate.FailureReason) {
-                        state.title = candidate.FailureReason;
-                    }
-                    body.appendChild(row);
+                var firstPosition = (VotManagement.page - 1) * VotManagement.pageSize;
+                result.Items.forEach(function (candidate, index) {
+                    body.appendChild(createCandidateRow(candidate, firstPosition + index));
                 });
 
                 box.appendChild(table);
@@ -476,7 +489,73 @@
                 renderBulkActions();
             }
 
-            function loadCandidates() {
+            function updateCandidate(itemId) {
+                var query = candidateQuery(VotManagement.page);
+                query.delete('page');
+                query.delete('pageSize');
+                return api('GET', 'Candidates/Items/' + encodeURIComponent(itemId) + '?' + query.toString())
+                    .then(function (lookup) {
+                        var box = document.querySelector('#Candidates');
+                        var row = box.querySelector('tr[data-item-id="' + itemId + '"]');
+                        var oldPosition = row ? Number(row.dataset.position) : -1;
+                        var candidate = lookup.Candidate;
+
+                        if (row && !candidate) {
+                            row.remove();
+                            Array.prototype.forEach.call(box.querySelectorAll('tbody tr'), function (remaining) {
+                                var position = Number(remaining.dataset.position);
+                                if (position > oldPosition) {
+                                    remaining.dataset.position = String(position - 1);
+                                }
+                            });
+                        }
+
+                        if (candidate) {
+                            if (row) {
+                                var updatedRow = createCandidateRow(candidate, lookup.Position);
+                                row.replaceWith(updatedRow);
+                            } else {
+                                var firstPosition = (VotManagement.page - 1) * VotManagement.pageSize;
+                                if (lookup.Position >= firstPosition && lookup.Position < firstPosition + VotManagement.pageSize) {
+                                    var table = box.querySelector('table');
+                                    if (!table) {
+                                        table = document.querySelector('#CandidatesTableTemplate').content.firstElementChild.cloneNode(true);
+                                        box.appendChild(table);
+                                    }
+                                    var body = table.querySelector('tbody');
+                                    var newRow = createCandidateRow(candidate, lookup.Position);
+                                    var nextRow = Array.prototype.find.call(body.querySelectorAll('tr'), function (existing) {
+                                        return Number(existing.dataset.position) > lookup.Position;
+                                    });
+                                    if (nextRow) {
+                                        nextRow.before(newRow);
+                                    } else {
+                                        body.appendChild(newRow);
+                                    }
+                                    Array.prototype.forEach.call(body.querySelectorAll('tr'), function (existing) {
+                                        var position = Number(existing.dataset.position);
+                                        if (existing !== newRow && position >= lookup.Position) {
+                                            existing.dataset.position = String(position + 1);
+                                        }
+                                    });
+                                }
+                            }
+                        }
+
+                        VotManagement.total = lookup.TotalCount;
+                        var hasRows = Boolean(box.querySelector('tbody tr'));
+                        if (!hasRows) {
+                            box.replaceChildren();
+                        }
+                        document.querySelector('#CandidateStatus').textContent = hasRows ? '' : 'Подходящих элементов не найдено.';
+                        updatePaging();
+                    })
+                    .catch(function () {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Не удалось точечно обновить кандидата.';
+                    });
+            }
+
+            function loadCandidates(forceRefresh) {
                 if (hasSelection()) {
                     document.querySelector('#CandidatePageStatus').textContent = 'Список не обновлён: сначала снимите выделение.';
                     return Promise.resolve();
@@ -492,12 +571,12 @@
                 });
                 document.querySelector('#CandidatePageStatus').textContent = 'Обновление списка…';
 
-                return candidatesApi(VotManagement.page)
+                return candidatesApi(VotManagement.page, Boolean(forceRefresh))
                     .then(function (result) {
                         var pages = Math.max(1, Math.ceil(result.TotalCount / VotManagement.pageSize));
                         if (VotManagement.page > pages) {
                             VotManagement.page = pages;
-                            return candidatesApi(VotManagement.page).then(function (adjustedResult) {
+                            return candidatesApi(VotManagement.page, false).then(function (adjustedResult) {
                                 render(adjustedResult);
                                 document.querySelector('#CandidatePageStatus').textContent = '';
                             });
@@ -560,7 +639,7 @@
             document.querySelector('#VotTranslationManagementPage')
                 .addEventListener('pageshow', function () {
                     VotManagement.visible = true;
-                    loadLibraries().then(loadCandidates);
+                    loadLibraries().then(function () { loadCandidates(false); });
                     loadJobs();
 
                     if (!VotManagement.jobsTimer) {
@@ -569,13 +648,6 @@
                                 loadJobs();
                             }
                         }, 10 * 1000);
-                    }
-                    if (!VotManagement.candidatesTimer) {
-                        VotManagement.candidatesTimer = setInterval(function () {
-                            if (VotManagement.visible) {
-                                loadCandidates();
-                            }
-                        }, 60 * 1000);
                     }
                 });
 
@@ -587,16 +659,12 @@
                         clearInterval(VotManagement.jobsTimer);
                         VotManagement.jobsTimer = null;
                     }
-                    if (VotManagement.candidatesTimer) {
-                        clearInterval(VotManagement.candidatesTimer);
-                        VotManagement.candidatesTimer = null;
-                    }
                 });
 
             document.querySelector('#ApplyCandidateFilters')
                 .addEventListener('click', applyFilters);
             document.querySelector('#RefreshCandidates')
-                .addEventListener('click', loadCandidates);
+                .addEventListener('click', function () { loadCandidates(true); });
             document.querySelector('#RefreshJobs')
                 .addEventListener('click', loadJobs);
             document.querySelector('#CandidateLibrary')

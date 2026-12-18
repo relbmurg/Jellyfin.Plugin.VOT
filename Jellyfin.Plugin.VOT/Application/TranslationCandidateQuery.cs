@@ -10,7 +10,6 @@ using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
@@ -79,6 +78,37 @@ public sealed class TranslationCandidateQuery
             throw new ArgumentOutOfRangeException(nameof(page), "The candidate type or paging values are invalid.");
         }
 
+        var snapshot = await GetCandidateSnapshotAsync(configuration, includeUnavailable: false, cancellationToken).ConfigureAwait(false);
+        var requestedSearch = search?.Trim();
+        var matching = snapshot.Items
+            .Where(candidate => string.Equals(type, "All", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.MediaType, type, StringComparison.OrdinalIgnoreCase))
+            .Where(candidate => string.IsNullOrWhiteSpace(libraryId)
+                || string.Equals(candidate.LibraryId, libraryId, StringComparison.OrdinalIgnoreCase))
+            .Where(candidate => string.IsNullOrEmpty(requestedSearch)
+                || candidate.Name.Contains(requestedSearch, StringComparison.OrdinalIgnoreCase)
+                || (candidate.SeriesName?.Contains(requestedSearch, StringComparison.OrdinalIgnoreCase) ?? false))
+            .ToArray();
+        var offset = (long)(page - 1) * pageSize;
+        var pageItems = offset >= matching.Length
+            ? []
+            : matching.Skip((int)offset).Take(pageSize).ToArray();
+        return new TranslationCandidatesPage(pageItems, matching.Length, page, pageSize, snapshot.IsPartial, snapshot.Warnings);
+    }
+
+    /// <summary>
+    /// Builds a complete, ordered snapshot used by the shared candidate cache.
+    /// </summary>
+    /// <param name="configuration">The current plugin configuration.</param>
+    /// <param name="includeUnavailable">Whether to include candidates with queued, processing, or completed jobs.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The candidates and any partial-data warnings.</returns>
+    public async Task<(IReadOnlyList<TranslationCandidateSummary> Items, bool IsPartial, IReadOnlyList<string> Warnings)> GetCandidateSnapshotAsync(
+        PluginConfiguration configuration,
+        bool includeUnavailable,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
         if (!TranslationSourceLanguageSelector.IsSupportedSelection(configuration.SourceLanguage))
         {
             throw new InvalidOperationException($"The configured source language '{configuration.SourceLanguage}' is not supported.");
@@ -112,29 +142,19 @@ public sealed class TranslationCandidateQuery
                 group => group.FirstOrDefault(job => job.State is TranslationJobState.Queued or TranslationJobState.Processing)
                     ?? group.Last());
 
-        var requestedSearch = search?.Trim();
         var partialData = false;
         var candidates = new List<TranslationCandidateSummary>();
-
         foreach (var item in catalogItems)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!MatchesType(item, type))
-            {
-                continue;
-            }
-
             var library = LibraryTranslationScopeMatcher.GetAllowedLibrary(virtualFolders, configuration, item);
-            if (library is null
-                || (!string.IsNullOrWhiteSpace(libraryId)
-                    && !string.Equals(library.ItemId, libraryId, StringComparison.OrdinalIgnoreCase))
-                || !MatchesSearch(item, requestedSearch))
+            if (library is null)
             {
                 continue;
             }
 
             jobsByItem.TryGetValue(item.Id, out var job);
-            if (job is { State: TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Completed })
+            if (!includeUnavailable && job is { State: TranslationJobState.Queued or TranslationJobState.Processing or TranslationJobState.Completed })
             {
                 continue;
             }
@@ -194,29 +214,9 @@ public sealed class TranslationCandidateQuery
             .ThenBy(candidate => candidate.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(candidate => candidate.ItemId)
             .ToArray();
-        var offset = (long)(page - 1) * pageSize;
-        var pageItems = offset >= ordered.Length
-            ? []
-            : ordered.Skip((int)offset).Take(pageSize).ToArray();
         IReadOnlyList<string> warnings = partialData
             ? ["Некоторые элементы не удалось проверить; список может быть неполным."]
             : [];
-        return new TranslationCandidatesPage(pageItems, ordered.Length, page, pageSize, partialData, warnings);
-    }
-
-    private static bool MatchesType(BaseItem item, string type)
-    {
-        return string.Equals(type, "All", StringComparison.OrdinalIgnoreCase)
-            ? item is Movie or Episode
-            : string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
-                ? item is Movie
-                : item is Episode;
-    }
-
-    private static bool MatchesSearch(BaseItem item, string? search)
-    {
-        return string.IsNullOrEmpty(search)
-            || (item.Name?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
-            || (item is Episode episode && episode.SeriesName?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+        return (ordered, partialData, warnings);
     }
 }

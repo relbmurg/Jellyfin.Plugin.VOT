@@ -36,6 +36,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IExternalTranslationPublisher, LocalExternalTranslationPublisher>();
         serviceCollection.AddSingleton<AutomaticTranslationEnqueuer>();
         serviceCollection.AddSingleton<TranslationCandidateQuery>();
+        serviceCollection.AddSingleton<TranslationCandidateCache>();
         serviceCollection.AddSingleton<ITranslationJobPrecondition, TranslationJobPrecondition>();
         serviceCollection.AddSingleton<ITranslationJobHandler, TranslationJobHandler>();
         serviceCollection.AddSingleton<ITranslationQueueProcessor, TranslationQueueProcessor>();
@@ -46,5 +47,6 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IScheduledTask, GoogleAccessTokenRefreshTask>();
         serviceCollection.AddSingleton<IScheduledTask, TranslationQueueTask>();
         serviceCollection.AddSingleton<IScheduledTask, LibraryTranslationScanTask>();
+        serviceCollection.AddSingleton<IScheduledTask, TranslationCandidateCacheTask>();
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.VOT.Configuration;
@@ -69,16 +70,13 @@ public sealed class AutomaticTranslationEnqueuer
         }
 
         var tracks = await _mediaSource.GetAudioTracksAsync(itemId, cancellationToken).ConfigureAwait(false);
-        foreach (var track in tracks)
+        if (tracks.Any(track => TranslationLanguageMatcher.Matches(track.Language, targetLanguage)))
         {
-            if (TranslationLanguageMatcher.Matches(track.Language, targetLanguage))
-            {
-                _logger.LogInformation(
-                    "Skipping automatic translation for item {ItemId}: an audio track in {Language} already exists.",
-                    itemId,
-                    targetLanguage);
-                return false;
-            }
+            _logger.LogInformation(
+                "Skipping automatic translation for item {ItemId}: an audio track in {Language} already exists.",
+                itemId,
+                targetLanguage);
+            return false;
         }
 
         if (TranslationSourceLanguageSelector.SelectTrack(tracks, sourceLanguage) is null)

@@ -9,6 +9,7 @@ using Jellyfin.Plugin.VOT.Configuration;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
+using Jellyfin.Plugin.VOT.Tasks;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -212,6 +213,65 @@ public sealed class TranslationCandidateQueryTests
         await Assert.That(result.IsPartial).IsTrue();
         await Assert.That(result.Warnings).Count().IsEqualTo(1);
         await Assert.That(result.TotalCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CandidateCache_UsesOneSnapshotUntilRefreshedAndAppliesPointJobUpdates()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, mediaSource, coordinator, configuration) = CreateQuery(root, movie);
+        SetTracks(mediaSource, movie.Id, new MediaAudioTrack(0, "en", true));
+        using var cache = new TranslationCandidateCache(query, coordinator, Substitute.For<ILogger<TranslationCandidateCache>>());
+
+        var emptyPage = await cache.GetCandidatesAsync("All", null, null, 1, 10, CancellationToken.None);
+        await Assert.That(emptyPage.TotalCount).IsEqualTo(0);
+        await cache.RefreshAsync(configuration, CancellationToken.None);
+        var firstPage = await cache.GetCandidatesAsync("All", null, null, 1, 10, CancellationToken.None);
+        var filteredPage = await cache.GetCandidatesAsync("All", null, "missing", 1, 10, CancellationToken.None);
+        await Assert.That(firstPage.TotalCount).IsEqualTo(1);
+        await Assert.That(filteredPage.TotalCount).IsEqualTo(0);
+        await Assert.That(coordinator.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(ITranslationCoordinator.GetAllJobsAsync))).IsEqualTo(1);
+
+        var queued = new TranslationJob(
+            Guid.NewGuid(),
+            new TranslationRequest(movie.Id, "en", "ru", TranslationTrigger.UserRequested),
+            TranslationJobState.Queued);
+        coordinator.GetJobsAsync(movie.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([queued]));
+        await cache.UpdateItemAsync(movie.Id, removedCompletedJob: false, configuration, CancellationToken.None);
+        var queuedPage = await cache.GetCandidatesAsync("All", null, null, 1, 10, CancellationToken.None);
+        await Assert.That(queuedPage.TotalCount).IsEqualTo(0);
+
+        var cancelled = queued with { State = TranslationJobState.Cancelled };
+        coordinator.GetJobsAsync(movie.Id, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<TranslationJob>>([cancelled]));
+        await cache.UpdateItemAsync(movie.Id, removedCompletedJob: false, configuration, CancellationToken.None);
+        var cancelledPage = await cache.GetCandidatesAsync("All", null, null, 1, 10, CancellationToken.None);
+        await Assert.That(cancelledPage.Items.Single().State).IsEqualTo("Cancelled");
+
+        await cache.RefreshAsync(configuration, CancellationToken.None);
+        await Assert.That(coordinator.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(ITranslationCoordinator.GetAllJobsAsync))).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task CandidateCacheTask_UsesStartupAndHourlyTriggers()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"vot-candidates-{Guid.NewGuid():N}");
+        var movie = CreateMovie(Path.Combine(root, "Movie.mkv"), "Movie");
+        var (query, _, coordinator, _) = CreateQuery(root, movie);
+        using var cache = new TranslationCandidateCache(query, coordinator, Substitute.For<ILogger<TranslationCandidateCache>>());
+        var task = new TranslationCandidateCacheTask(cache);
+        var triggers = task.GetDefaultTriggers().ToArray();
+
+        var intervalTrigger = MediaBrowser.Model.Tasks.TaskTriggerInfoType.IntervalTrigger;
+        var startupTrigger = MediaBrowser.Model.Tasks.TaskTriggerInfoType.StartupTrigger;
+        await Assert.That(triggers.Select(trigger => trigger.Type).ToArray())
+            .IsEquivalentTo([startupTrigger, intervalTrigger]);
+        await Assert.That(triggers.Single(trigger => trigger.Type == intervalTrigger).IntervalTicks)
+            .IsEqualTo(TimeSpan.FromHours(1).Ticks);
     }
 
     private static (TranslationCandidateQuery Query, ITranslationMediaSource MediaSource, ITranslationCoordinator Coordinator, PluginConfiguration Configuration)

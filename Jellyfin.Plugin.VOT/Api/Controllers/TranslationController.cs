@@ -8,6 +8,8 @@ using Jellyfin.Plugin.VOT.Application;
 using Jellyfin.Plugin.VOT.Contracts;
 using Jellyfin.Plugin.VOT.Domain.Jobs;
 using Jellyfin.Plugin.VOT.Domain.Media;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,22 +25,22 @@ namespace Jellyfin.Plugin.VOT.Api.Controllers;
 public sealed class TranslationController : ControllerBase
 {
     private readonly ITranslationCoordinator _translationCoordinator;
-    private readonly TranslationCandidateQuery _candidateQuery;
+    private readonly TranslationCandidateCache _candidateCache;
     private readonly ILibraryManager _libraryManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranslationController"/> class.
     /// </summary>
     /// <param name="translationCoordinator">Coordinates translation jobs.</param>
-    /// <param name="candidateQuery">Queries eligible translation candidates.</param>
+    /// <param name="candidateCache">Provides cached translation candidates.</param>
     /// <param name="libraryManager">Provides access to media library items.</param>
     public TranslationController(
         ITranslationCoordinator translationCoordinator,
-        TranslationCandidateQuery candidateQuery,
+        TranslationCandidateCache candidateCache,
         ILibraryManager libraryManager)
     {
         _translationCoordinator = translationCoordinator ?? throw new ArgumentNullException(nameof(translationCoordinator));
-        _candidateQuery = candidateQuery ?? throw new ArgumentNullException(nameof(candidateQuery));
+        _candidateCache = candidateCache ?? throw new ArgumentNullException(nameof(candidateCache));
         _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
     }
 
@@ -85,17 +87,89 @@ public sealed class TranslationController : ControllerBase
             return BadRequest(new { message = "Page must be positive and page size must be between 1 and 100." });
         }
 
-        var configuration = Plugin.Instance?.Configuration
-            ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
-        var result = await _candidateQuery.GetCandidatesAsync(
+        var result = await _candidateCache.GetCandidatesAsync(
             type,
             libraryId,
             search,
             page,
             pageSize,
-            configuration,
             cancellationToken).ConfigureAwait(false);
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Rebuilds the candidate cache and returns the requested page.
+    /// </summary>
+    /// <returns>The refreshed candidate page.</returns>
+    /// <param name="type">The catalog type, Movie, Episode, or All.</param>
+    /// <param name="libraryId">An optional Jellyfin library identifier.</param>
+    /// <param name="search">An optional title or series-name filter.</param>
+    /// <param name="page">The one-based page number.</param>
+    /// <param name="pageSize">The number of items per page.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    [HttpPost("Candidates/Refresh")]
+    public async Task<ActionResult<TranslationCandidatesPage>> RefreshCandidates(
+        string type,
+        string? libraryId,
+        string? search,
+        int page = 1,
+        int pageSize = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "The media type must be Movie, Episode, or All." });
+        }
+
+        if (page < 1 || pageSize is < 1 or > 100)
+        {
+            return BadRequest(new { message = "Page must be positive and page size must be between 1 and 100." });
+        }
+
+        var configuration = Plugin.Instance?.Configuration
+            ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+        await _candidateCache.RefreshAsync(configuration, cancellationToken).ConfigureAwait(false);
+        return Ok(await _candidateCache.GetCandidatesAsync(
+            type,
+            libraryId,
+            search,
+            page,
+            pageSize,
+            cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Gets one candidate's current position in the cached filtered list.
+    /// </summary>
+    /// <returns>The candidate, if visible, and its filtered-list position.</returns>
+    /// <param name="itemId">The Jellyfin media item identifier.</param>
+    /// <param name="type">The catalog type, Movie, Episode, or All.</param>
+    /// <param name="libraryId">An optional Jellyfin library identifier.</param>
+    /// <param name="search">An optional title or series-name filter.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    [HttpGet("Candidates/Items/{itemId:guid}")]
+    public async Task<ActionResult<TranslationCandidateLookup>> GetCandidate(
+        Guid itemId,
+        string type = "All",
+        string? libraryId = null,
+        string? search = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(type, "Movie", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "Episode", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(type, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "The media type must be Movie, Episode, or All." });
+        }
+
+        return Ok(await _candidateCache.GetCandidateAsync(
+            itemId,
+            type,
+            libraryId,
+            search,
+            cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -153,6 +227,7 @@ public sealed class TranslationController : ControllerBase
                 TranslationTrigger.UserRequested,
                 configuration.OriginalAudioVolumeDuringTranslationPercent);
             var job = await _translationCoordinator.EnqueueAsync(request, cancellationToken).ConfigureAwait(false);
+            await _candidateCache.UpdateItemAsync(itemId, removedCompletedJob: false, configuration, cancellationToken).ConfigureAwait(false);
             return AcceptedAtAction(nameof(GetJob), new { jobId = job.Id }, job);
         }
         catch (ArgumentException exception)
@@ -199,6 +274,9 @@ public sealed class TranslationController : ControllerBase
         try
         {
             var retry = await _translationCoordinator.RetryAsync(jobId, cancellationToken).ConfigureAwait(false);
+            var configuration = Plugin.Instance?.Configuration
+                ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+            await _candidateCache.UpdateItemAsync(retry.ItemId, removedCompletedJob: false, configuration, cancellationToken).ConfigureAwait(false);
             return AcceptedAtAction(nameof(GetJob), new { jobId = retry.Id }, ToSummary(retry));
         }
         catch (KeyNotFoundException)
@@ -245,7 +323,16 @@ public sealed class TranslationController : ControllerBase
 
         try
         {
+            var job = await _translationCoordinator.GetJobAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (job is null)
+            {
+                return NotFound();
+            }
+
             await _translationCoordinator.CancelAsync(jobId, cancellationToken).ConfigureAwait(false);
+            var configuration = Plugin.Instance?.Configuration
+                ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+            await _candidateCache.UpdateItemAsync(job.ItemId, removedCompletedJob: false, configuration, cancellationToken).ConfigureAwait(false);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -270,7 +357,20 @@ public sealed class TranslationController : ControllerBase
 
         try
         {
+            var job = await _translationCoordinator.GetJobAsync(jobId, cancellationToken).ConfigureAwait(false);
+            if (job is null)
+            {
+                return NotFound();
+            }
+
             await _translationCoordinator.RemoveAsync(jobId, cancellationToken).ConfigureAwait(false);
+            var configuration = Plugin.Instance?.Configuration
+                ?? throw new InvalidOperationException("The VOT plugin configuration is unavailable.");
+            await _candidateCache.UpdateItemAsync(
+                job.ItemId,
+                removedCompletedJob: job.State == TranslationJobState.Completed,
+                configuration,
+                cancellationToken).ConfigureAwait(false);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -289,9 +389,21 @@ public sealed class TranslationController : ControllerBase
         return new TranslationJobSummary(
             job.Id,
             job.ItemId,
-            item?.Name,
+            GetTitle(item),
             job.Request.SourceLanguage,
             job.Request.TargetLanguage,
             job.State.ToString());
+
+        static string GetTitle(BaseItem? item)
+        {
+            if (item is null)
+            {
+                return "Не определено";
+            }
+
+            return item is not Episode episode
+                ? item.Name
+                : $"{episode.SeriesName} · сезон {episode.ParentIndexNumber}, серия {episode.IndexNumber}: {item.Name}";
+        }
     }
 }

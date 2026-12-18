@@ -44,8 +44,8 @@ public sealed class TranslationManagementPageTests
         await Assert.That(body.Contains("job.State === 'Queued' || job.State === 'Processing' || job.State === 'Completed'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("id=\"JobBulkActions\"", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("id=\"ClearJobSelection\"", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(body.Contains("Отменить выбранные", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(body.Contains("Удалить выполненные", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("appendActionButton('Отменить', cancellableJobs, 'cancel')", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("appendActionButton('Удалить', completedJobs, 'delete'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("function runJobBulkAction(jobs, action)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("checkbox.dataset.jobId = job.Id", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("window.confirm(confirmMessage)", StringComparison.Ordinal)).IsTrue();
@@ -56,6 +56,14 @@ public sealed class TranslationManagementPageTests
         await Assert.That(body.IndexOf("id=\"Jobs\"", StringComparison.Ordinal)).IsLessThan(body.IndexOf("id=\"Candidates\"", StringComparison.Ordinal));
         await Assert.That(body.Contains("id=\"Candidates\" style=\"width: 100%; overflow-x: auto\"", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("return api('GET', 'Jobs')", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("candidatesApi(VotManagement.page, Boolean(forceRefresh))", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("api(refresh ? 'POST' : 'GET'", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("loadLibraries().then(function () { loadCandidates(false); });", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(body.Contains("function updateCandidate(itemId)", StringComparison.Ordinal)).IsTrue();
+        var emptyCandidatesBranch = body.IndexOf("if (!hasRows)", StringComparison.Ordinal);
+        await Assert.That(emptyCandidatesBranch).IsGreaterThanOrEqualTo(0);
+        var emptyCandidatesCleanup = body.IndexOf("box.replaceChildren();", emptyCandidatesBranch, StringComparison.Ordinal);
+        await Assert.That(emptyCandidatesCleanup).IsGreaterThanOrEqualTo(emptyCandidatesBranch);
         await Assert.That(body.Contains("}, 10 * 1000);", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("<template id=\"JobsTableTemplate\">", StringComparison.Ordinal)).IsTrue();
         await Assert.That(body.Contains("<template id=\"JobRowTemplate\">", StringComparison.Ordinal)).IsTrue();
@@ -93,6 +101,7 @@ public sealed class TranslationManagementPageTests
         await Assert.That(page.Contains("row.insertCell().appendChild(button)", StringComparison.Ordinal)).IsFalse();
         await Assert.That(page.Contains("addEventListener('pagehide'", StringComparison.Ordinal)).IsTrue();
         await Assert.That(page.Contains("clearInterval(VotManagement.jobsTimer)", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(page.Contains("clearInterval(VotManagement.candidatesTimer)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(page.Contains("candidatesTimer", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(page.Contains("loadCandidates(true)", StringComparison.Ordinal)).IsTrue();
     }
 }

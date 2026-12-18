@@ -5,6 +5,7 @@
   </Configurations>
   <Folder Name="/.misc/">
     <File Path=".editorconfig" />
+    <File Path=".github/copilot-instructions.md" />
     <File Path="build.yaml" />
     <File Path="DEVELOPMENT.md" />
     <File Path="Directory.Build.props" />
