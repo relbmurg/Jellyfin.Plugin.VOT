@@ -31,7 +31,7 @@ public sealed class LocalExternalTranslationPublisherTests
             await publisher.PublishAsync(itemId, "ru-RU", new MemoryStream([4, 5, 6]), subtitles, CancellationToken.None);
 
             await Assert.That(await File.ReadAllBytesAsync(sourcePath)).IsEquivalentTo(new byte[] { 1, 2, 3 });
-            await Assert.That(await File.ReadAllBytesAsync(Path.Combine(directory, "movie.ru-ru.mka"))).IsEquivalentTo(new byte[] { 4, 5, 6 });
+            await Assert.That(await File.ReadAllBytesAsync(Path.Combine(directory, "movie.ru-ru.VoiceOver.mka"))).IsEquivalentTo(new byte[] { 4, 5, 6 });
             await Assert.That(await File.ReadAllTextAsync(Path.Combine(directory, "movie.ru-ru.VoiceOver.srt"))).IsEqualTo("1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n\r\n");
             await Assert.That(Directory.GetFiles(directory, ".jellyfin-vot-*.tmp").Length).IsEqualTo(0);
         }
@@ -48,7 +48,7 @@ public sealed class LocalExternalTranslationPublisherTests
         try
         {
             var sourcePath = Path.Combine(directory, "movie.mkv");
-            var audioPath = Path.Combine(directory, "movie.ru.mka");
+            var audioPath = Path.Combine(directory, "movie.ru.VoiceOver.mka");
             await File.WriteAllBytesAsync(sourcePath, [1, 2, 3]);
             await File.WriteAllBytesAsync(audioPath, [7, 8, 9]);
             var itemId = Guid.NewGuid();
@@ -74,7 +74,7 @@ public sealed class LocalExternalTranslationPublisherTests
             var sourcePath = Path.Combine(directory, "movie.mkv");
             var subtitlesPath = Path.Combine(directory, "movie.ru.srt");
             var voiceOverSubtitlesPath = Path.Combine(directory, "movie.ru.VoiceOver.srt");
-            var audioPath = Path.Combine(directory, "movie.ru.mka");
+            var audioPath = Path.Combine(directory, "movie.ru.VoiceOver.mka");
             await File.WriteAllBytesAsync(sourcePath, [1, 2, 3]);
             await File.WriteAllTextAsync(subtitlesPath, "existing subtitles");
             await File.WriteAllBytesAsync(audioPath, [7, 8, 9]);
