@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "category": "General",
+    "guid": "48bf3eb8-9514-43f0-816d-af31e41ad03f",
+    "name": "VOT",
+    "description": "Russian voice-over translation for movies and TV shows using Yandex VOT.",
+    "owner": "relbmurg",
+    "overview": "Russian voice-over translation for movies and TV shows",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Первый релиз",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/relbmurg/Jellyfin.Plugin.VOT/releases/download/v1.0.0.0/Jellyfin.Plugin.VOT_1.0.0.0.zip",
+        "checksum": "b4b47ff39c905a2e06eee550a373d46e",
+        "timestamp": "2026-12-24T15:37:36Z"
+      }
+    ]
+  }
+]
