@@ -1,0 +1,138 @@
+name: '🚀 Release Plugin'
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: jellyfin/jellyfin-meta-plugins/.github/workflows/build.yaml@master
+    with:
+      dotnet-version: '10.0.x'
+      dotnet-target: 'net10.0'
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref_name }}
+
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PLUGIN_VERSION="$(awk -F '"' '/^version:/ { print $2; exit }' build.yaml)"
+          if [[ "$TAG_VERSION" != "$PLUGIN_VERSION" ]]; then
+            echo "::error::Release tag v$TAG_VERSION does not match build.yaml version $PLUGIN_VERSION"
+            exit 1
+          fi
+          echo "value=$PLUGIN_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: build-artifact
+          path: build-artifact
+
+      - name: Package release assets
+        id: package
+        shell: bash
+        run: |
+          PACKAGE="$(find build-artifact -type f -name '*.zip' -print -quit)"
+          if [[ -z "$PACKAGE" ]]; then
+            echo "::error::The Jellyfin build workflow did not produce a ZIP package"
+            find build-artifact -maxdepth 3 -type f -print
+            exit 1
+          fi
+
+          ASSET="Jellyfin.Plugin.VOT_${{ steps.version.outputs.value }}.zip"
+          cp "$PACKAGE" "$ASSET"
+          md5sum "$ASSET" | awk '{ print $1 }' > "$ASSET.md5"
+          sha256sum "$ASSET" | awk '{ print $1 "  " $2 }' > "$ASSET.sha256"
+
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "md5=$(cut -d ' ' -f 1 "$ASSET.md5")" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
+          files: |
+            ${{ steps.package.outputs.asset }}
+            ${{ steps.package.outputs.asset }}.md5
+            ${{ steps.package.outputs.asset }}.sha256
+          fail_on_unmatched_files: true
+
+      - name: Update plugin manifest
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name || github.ref_name }}
+          PLUGIN_VERSION: ${{ steps.version.outputs.value }}
+          PACKAGE_MD5: ${{ steps.package.outputs.md5 }}
+          RELEASE_BODY: ${{ github.event.release.body || 'See the GitHub release notes.' }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          git fetch origin metadata:metadata
+          git checkout metadata
+
+          SOURCE_URL="https://github.com/$REPOSITORY/releases/download/$TAG_NAME/Jellyfin.Plugin.VOT_$PLUGIN_VERSION.zip"
+          export SOURCE_URL
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          manifest_path = Path("manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else []
+
+          guid = "48bf3eb8-9514-43f0-816d-af31e41ad03f"
+          version = {
+              "version": os.environ["PLUGIN_VERSION"],
+              "changelog": os.environ["RELEASE_BODY"],
+              "targetAbi": "12.4.0.0",
+              "sourceUrl": os.environ["SOURCE_URL"],
+              "checksum": os.environ["PACKAGE_MD5"],
+              "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+
+          plugin = next((item for item in manifest if item.get("guid") == guid), None)
+          if plugin is None:
+              plugin = {
+                  "category": "General",
+                  "guid": guid,
+                  "name": "VOT",
+                  "description": "Russian voice-over translation for movies and TV shows using Yandex VOT.",
+                  "owner": "relbmurg",
+                  "overview": "Russian voice-over translation for movies and TV shows",
+                  "versions": [],
+              }
+              manifest.append(plugin)
+
+          plugin["versions"] = [version] + [
+              item for item in plugin.get("versions", [])
+              if item.get("version") != version["version"]
+          ]
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "chore(release): publish VOT $PLUGIN_VERSION manifest"
+          git push origin metadata
