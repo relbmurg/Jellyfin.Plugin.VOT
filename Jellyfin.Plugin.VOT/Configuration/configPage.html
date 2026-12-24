@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>Настройки VOT</title>
+</head>
+<body>
+    <div id="VotConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="VotConfigForm">
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="SourceLanguage">Язык оригинала</label>
+                        <select id="SourceLanguage" name="SourceLanguage" is="emby-select" class="emby-select" required>
+                            <option value="en">Английский</option>
+                            <option value="es">Испанский</option>
+                            <option value="it">Итальянский</option>
+                            <option value="zh">Китайский</option>
+                            <option value="ko">Корейский</option>
+                            <option value="de">Немецкий</option>
+                            <option value="fr">Французский</option>
+                            <option value="ja">Японский</option>
+                            <option value="auto">Автоматически</option>
+                        </select>
+                        <div class="fieldDescription">Для выбранного языка используется дорожка по умолчанию или первая доступная. В автоматическом режиме выбирается поддерживаемая дорожка по умолчанию, иначе первая дорожка на поддерживаемом языке.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="TemporaryStorageProvider">Временное хранилище для перевода</label>
+                        <select id="TemporaryStorageProvider" name="TemporaryStorageProvider" is="emby-select" class="emby-select" required>
+                            <option value="GoogleDrive">Google Drive</option>
+                            <option value="YandexDisk">Яндекс.Диск</option>
+                        </select>
+                        <div class="fieldDescription">Лёгкая копия видео временно загружается в выбранное хранилище, публикуется для Yandex VOT, а затем ссылка отзывается и файл удаляется.</div>
+                    </div>
+                    <h3>Автоматический перевод</h3>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input id="TranslateWhenMediaAdded" type="checkbox" />
+                            <span>Перевод при добавлении видео в библиотеку</span>
+                        </label>
+                        <div class="fieldDescription">Новые видео будут проверены после обновления их метаданных и добавлены в очередь, если проходят условия перевода.</div>
+                    </div>
+                    <div class="checkboxContainer">
+                        <label>
+                            <input id="AutomaticallyScanLibrary" type="checkbox" />
+                            <span>Автоматическое сканирование и перевод медиатеки</span>
+                        </label>
+                        <div class="fieldDescription">Периодическое задание раз в сутки проверяет видео во всей медиатеке и добавляет непереведённые в очередь. Учитываются только выбранные ниже каталоги; уже переведённые или неподходящие по языку видео пропускаются.</div>
+                    </div>
+                    <h3>Библиотеки и разрешённые каталоги</h3>
+                    <div id="LibraryTranslationScopes" class="inputContainer">
+                        <div class="fieldDescription">Загрузка списка библиотек…</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused">Язык перевода</label>
+                        <div>Русский</div>
+                        <div class="fieldDescription">Если дорожка на русском языке уже есть, автоматический перевод пропускается.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="OriginalAudioVolumeDuringTranslationPercent">Громкость оригинала во время перевода (%)</label>
+                        <input id="OriginalAudioVolumeDuringTranslationPercent" name="OriginalAudioVolumeDuringTranslationPercent" type="number" is="emby-input" required min="0" max="100" step="1" />
+                        <div class="fieldDescription">Громкость оригинальной дорожки в процентах только во время звучания перевода. Вне его громкость остаётся 100%.</div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Сохранить</span>
+                        </button>
+                    </div>
+                </form>
+
+                <h2>Подключение Google Drive</h2>
+                <p>Создайте OAuth-клиент типа «TVs and Limited Input devices» в Google Cloud Console, включите Google Drive API и укажите данные клиента ниже. Плагину не нужен публичный адрес сервера: подтверждение входа выполняется по коду на странице Google.</p>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="GoogleClientId">Google OAuth Client ID</label>
+                    <input id="GoogleClientId" type="text" is="emby-input" autocomplete="off" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="GoogleClientSecret">Google OAuth Client secret</label>
+                    <input id="GoogleClientSecret" type="password" is="emby-input" autocomplete="new-password" />
+                    <div class="fieldDescription">Секрет и выданные Google токены хранятся зашифрованными на сервере и не возвращаются браузеру.</div>
+                </div>
+                <div>
+                    <button id="SaveGoogleCredentials" is="emby-button" type="button" class="raised button-submit emby-button">
+                        <span>Сохранить OAuth данные</span>
+                    </button>
+                    <button id="ConnectGoogleDrive" is="emby-button" type="button" class="raised emby-button">
+                        <span>Подключить Google Drive</span>
+                    </button>
+                </div>
+                <p id="GoogleDriveStatus" role="status"></p>
+                <div id="GoogleDeviceCodeContainer" style="display:none">
+                    <p>Откройте <a id="GoogleVerificationLink" target="_blank" rel="noopener noreferrer"></a> и введите код:</p>
+                    <strong id="GoogleDeviceCode"></strong>
+                </div>
+
+                <h2>Подключение Яндекс.Диска</h2>
+                <p>Создайте приложение для доступа к API в <a href="https://oauth.yandex.com/" target="_blank" rel="noopener noreferrer">Яндекс OAuth</a> и включите права на папку приложения на Диске и информацию о Диске. Публичный callback URL не требуется: подтвердите доступ кодом на странице Яндекса.</p>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="YandexClientId">Yandex OAuth Client ID</label>
+                    <input id="YandexClientId" type="text" is="emby-input" autocomplete="off" />
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="YandexClientSecret">Yandex OAuth Client secret</label>
+                    <input id="YandexClientSecret" type="password" is="emby-input" autocomplete="new-password" />
+                    <div class="fieldDescription">Client secret и токены хранятся зашифрованными на сервере и не возвращаются браузеру.</div>
+                </div>
+                <div>
+                    <button id="SaveYandexCredentials" is="emby-button" type="button" class="raised button-submit emby-button">
+                        <span>Сохранить OAuth данные</span>
+                    </button>
+                    <button id="ConnectYandexDisk" is="emby-button" type="button" class="raised emby-button">
+                        <span>Подключить Яндекс.Диск</span>
+                    </button>
+                </div>
+                <p id="YandexDiskStatus" role="status"></p>
+                <div id="YandexDeviceCodeContainer" style="display:none">
+                    <p>Откройте <a id="YandexVerificationLink" target="_blank" rel="noopener noreferrer"></a> и введите код:</p>
+                    <strong id="YandexDeviceCode"></strong>
+                </div>
+            </div>
+        </div>
+        <script type="text/javascript">
+            // @ts-nocheck
+            var VotConfig = {
+                pluginUniqueId: '48bf3eb8-9514-43f0-816d-af31e41ad03f',
+                googleStatusTimer: null,
+                yandexStatusTimer: null
+            };
+
+            function translationApi(method, path) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/Translations/' + path),
+                    contentType: 'application/json'
+                }).then(function (response) {
+                    return response.status === 204 ? null : response.json();
+                });
+            }
+
+            function loadLibraryScopes() {
+                return translationApi('GET', 'Libraries').then(function (libraries) {
+                    var container = document.querySelector('#LibraryTranslationScopes');
+                    container.replaceChildren();
+                    if (!libraries.length) {
+                        container.textContent = 'Библиотеки Jellyfin не найдены.';
+                        return;
+                    }
+
+                    libraries.forEach(function (library) {
+                        var block = document.createElement('fieldset');
+                        block.style.marginBottom = '1.5em';
+                        var legend = document.createElement('legend');
+                        legend.textContent = library.Name;
+                        block.appendChild(legend);
+
+                        var availableDirectories = library.LibraryDirectories || [];
+                        var allowedDirectories = library.AllowedDirectories || [];
+                        allowedDirectories.forEach(function (allowed) {
+                            if (!availableDirectories.some(function (directory) {
+                                return String(directory).toLowerCase() === String(allowed).toLowerCase();
+                            })) {
+                                availableDirectories.push(allowed);
+                            }
+                        });
+
+                        if (!availableDirectories.length) {
+                            var empty = document.createElement('div');
+                            empty.className = 'fieldDescription';
+                            empty.textContent = 'В этой библиотеке нет доступных каталогов.';
+                            block.appendChild(empty);
+                        }
+
+                        availableDirectories.forEach(function (directory) {
+                            var label = document.createElement('label');
+                            label.style.display = 'block';
+                            var checkbox = document.createElement('input');
+                            checkbox.type = 'checkbox';
+                            checkbox.dataset.libraryId = library.LibraryId;
+                            checkbox.dataset.directory = directory;
+                            checkbox.checked = allowedDirectories.some(function (allowed) {
+                                return String(allowed).toLowerCase() === String(directory).toLowerCase();
+                            });
+                            label.appendChild(checkbox);
+                            label.appendChild(document.createTextNode(' ' + directory));
+                            block.appendChild(label);
+                        });
+
+                        container.appendChild(block);
+                    });
+                }).catch(function () {
+                    document.querySelector('#LibraryTranslationScopes').textContent = 'Не удалось загрузить библиотеки Jellyfin.';
+                });
+            }
+
+            function googleApi(method, path, data) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/Google/' + path),
+                    data: data ? JSON.stringify(data) : undefined,
+                    contentType: 'application/json'
+                })
+                    .then(response => response.status === 204 ? null : response.json());
+            }
+
+            function yandexApi(method, path, data) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/YandexDisk/' + path),
+                    data: data ? JSON.stringify(data) : undefined,
+                    contentType: 'application/json'
+                })
+                    .then(response => response.status === 204 ? null : response.json());
+            }
+
+            function showGoogleStatus(status) {
+                document.querySelector('#GoogleDriveStatus').textContent = status.Message ||
+                    (status.IsAuthorized ? 'Google Drive подключён.' : status.IsConfigured ? 'OAuth данные сохранены.' : 'Google Drive не подключён.');
+                if (status.ClientId) {
+                    document.querySelector('#GoogleClientId').value = status.ClientId;
+                }
+                document.querySelector('#GoogleDeviceCodeContainer').style.display = status.IsPending ? '' : 'none';
+                if (status.IsPending) {
+                    var link = document.querySelector('#GoogleVerificationLink');
+                    link.href = status.VerificationUrl;
+                    link.textContent = status.VerificationUrl;
+                    document.querySelector('#GoogleDeviceCode').textContent = status.UserCode;
+                }
+
+                if (!status.IsPending && VotConfig.googleStatusTimer) {
+                    clearInterval(VotConfig.googleStatusTimer);
+                    VotConfig.googleStatusTimer = null;
+                }
+            }
+
+            function loadGoogleStatus() {
+                googleApi('GET', 'Status').then(showGoogleStatus).catch(function () {
+                    document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось получить состояние Google Drive.';
+                });
+            }
+
+            function showYandexStatus(status) {
+                document.querySelector('#YandexDiskStatus').textContent = status.Message ||
+                    (status.IsAuthorized ? 'Яндекс.Диск подключён.' : status.IsConfigured ? 'OAuth данные сохранены.' : 'Яндекс.Диск не подключён.');
+                if (status.ClientId) {
+                    document.querySelector('#YandexClientId').value = status.ClientId;
+                }
+                document.querySelector('#YandexDeviceCodeContainer').style.display = status.IsPending ? '' : 'none';
+                if (status.IsPending) {
+                    var link = document.querySelector('#YandexVerificationLink');
+                    link.href = status.VerificationUrl;
+                    link.textContent = status.VerificationUrl;
+                    document.querySelector('#YandexDeviceCode').textContent = status.UserCode;
+                }
+
+                if (!status.IsPending && VotConfig.yandexStatusTimer) {
+                    clearInterval(VotConfig.yandexStatusTimer);
+                    VotConfig.yandexStatusTimer = null;
+                }
+            }
+
+            function loadYandexStatus() {
+                yandexApi('GET', 'Status').then(showYandexStatus).catch(function () {
+                    document.querySelector('#YandexDiskStatus').textContent = 'Не удалось получить состояние Яндекс.Диска.';
+                });
+            }
+
+            document.querySelector('#VotConfigPage')
+                .addEventListener('pageshow', function() {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
+                        var sourceLanguageSelect = document.querySelector('#SourceLanguage');
+                        var configuredSourceLanguage = String(config.SourceLanguage || 'auto').trim().split(/[-_]/)[0].toLowerCase();
+                        sourceLanguageSelect.value = configuredSourceLanguage;
+                        if (sourceLanguageSelect.value !== configuredSourceLanguage) {
+                            sourceLanguageSelect.value = 'auto';
+                        }
+                        document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value =
+                            Number.isFinite(config.OriginalAudioVolumeDuringTranslationPercent)
+                                ? Math.max(0, Math.min(100, config.OriginalAudioVolumeDuringTranslationPercent))
+                                : 20;
+                        document.querySelector('#TranslateWhenMediaAdded').checked = config.TranslateWhenMediaAdded !== false;
+                        document.querySelector('#AutomaticallyScanLibrary').checked = config.AutomaticallyScanLibrary === true;
+                        document.querySelector('#TemporaryStorageProvider').value = config.TemporaryStorageProvider || 'GoogleDrive';
+                        Dashboard.hideLoadingMsg();
+                        loadLibraryScopes();
+                        loadGoogleStatus();
+                        loadYandexStatus();
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+            document.querySelector('#SaveGoogleCredentials')
+                .addEventListener('click', function () {
+                    var credentials = {
+                        ClientId: document.querySelector('#GoogleClientId').value.trim(),
+                        ClientSecret: document.querySelector('#GoogleClientSecret').value
+                    };
+                    googleApi('POST', 'Credentials', credentials).then(function () {
+                        document.querySelector('#GoogleClientSecret').value = '';
+                        document.querySelector('#GoogleDriveStatus').textContent = 'OAuth данные сохранены зашифрованными.';
+                        loadGoogleStatus();
+                    }).catch(function () {
+                        document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось сохранить OAuth данные. Проверьте Client ID и Client secret.';
+                    });
+                });
+
+            document.querySelector('#ConnectGoogleDrive')
+                .addEventListener('click', function () {
+                    googleApi('POST', 'DeviceAuthorization').then(function (status) {
+                        showGoogleStatus(status);
+                        if (status.IsPending) {
+                            VotConfig.googleStatusTimer = setInterval(loadGoogleStatus, 3000);
+                        }
+                    }).catch(function () {
+                        document.querySelector('#GoogleDriveStatus').textContent = 'Не удалось начать подключение. Сначала сохраните OAuth данные и проверьте тип клиента Google.';
+                    });
+                });
+
+            document.querySelector('#SaveYandexCredentials')
+                .addEventListener('click', function () {
+                    var credentials = {
+                        ClientId: document.querySelector('#YandexClientId').value.trim(),
+                        ClientSecret: document.querySelector('#YandexClientSecret').value
+                    };
+                    yandexApi('POST', 'Credentials', credentials).then(function () {
+                        document.querySelector('#YandexClientSecret').value = '';
+                        document.querySelector('#YandexDiskStatus').textContent = 'OAuth данные сохранены зашифрованными.';
+                        loadYandexStatus();
+                    }).catch(function () {
+                        document.querySelector('#YandexDiskStatus').textContent = 'Не удалось сохранить OAuth данные. Проверьте Client ID и Client secret.';
+                    });
+                });
+
+            document.querySelector('#ConnectYandexDisk')
+                .addEventListener('click', function () {
+                    yandexApi('POST', 'DeviceAuthorization').then(function (status) {
+                        showYandexStatus(status);
+                        if (status.IsPending) {
+                            VotConfig.yandexStatusTimer = setInterval(loadYandexStatus, 3000);
+                        }
+                    }).catch(function () {
+                        document.querySelector('#YandexDiskStatus').textContent = 'Не удалось начать подключение. Сначала сохраните OAuth данные Yandex.';
+                    });
+                });
+
+            document.querySelector('#VotConfigForm')
+                .addEventListener('submit', function(e) {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(VotConfig.pluginUniqueId).then(function (config) {
+                    config.SourceLanguage = document.querySelector('#SourceLanguage').value;
+                    config.TemporaryStorageProvider = document.querySelector('#TemporaryStorageProvider').value;
+                    config.TranslateWhenMediaAdded = document.querySelector('#TranslateWhenMediaAdded').checked;
+                    config.AutomaticallyScanLibrary = document.querySelector('#AutomaticallyScanLibrary').checked;
+                    var scopesByLibrary = {};
+                    Array.prototype.forEach.call(document.querySelectorAll('#LibraryTranslationScopes input[type="checkbox"][data-library-id]'), function (checkbox) {
+                        if (!checkbox.checked) {
+                            return;
+                        }
+                        var libraryId = checkbox.dataset.libraryId;
+                        if (!scopesByLibrary[libraryId]) {
+                            scopesByLibrary[libraryId] = [];
+                        }
+                        scopesByLibrary[libraryId].push(checkbox.dataset.directory);
+                    });
+                    config.LibraryScopes = Object.keys(scopesByLibrary).map(function (libraryId) {
+                        return {
+                            LibraryId: libraryId,
+                            AllowedDirectories: scopesByLibrary[libraryId]
+                        };
+                    });
+                    var originalVolume = Number.parseInt(document.querySelector('#OriginalAudioVolumeDuringTranslationPercent').value, 10);
+                    config.OriginalAudioVolumeDuringTranslationPercent =
+                        Number.isFinite(originalVolume) ? Math.max(0, Math.min(100, originalVolume)) : 20;
+                    ApiClient.updatePluginConfiguration(VotConfig.pluginUniqueId, config).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    });
+                });
+
+                e.preventDefault();
+                return false;
+            });
+        </script>
+    </div>
+</body>
+</html>

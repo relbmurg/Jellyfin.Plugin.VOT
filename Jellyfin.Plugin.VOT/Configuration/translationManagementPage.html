@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <title>Переводы VOT</title>
+</head>
+<body>
+    <div id="VotTranslationManagementPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button,emby-select,emby-input">
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Управление переводами</h1>
+                <p>Показаны только фильмы и эпизоды в разрешённых каталогах с подходящей дорожкой оригинала.</p>
+
+                <h2>Задания и история</h2>
+                <div id="Jobs" style="width: 100%; overflow-x: auto"></div>
+                <div id="JobBulkActionBar" style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap">
+                    <div id="JobBulkActions" aria-live="polite" style="display: flex; align-items: center; gap: 0.5em"></div>
+                    <button id="ClearJobSelection" is="emby-button" type="button" class="raised emby-button" style="display: none">
+                        <span>Снять выделение</span>
+                    </button>
+                </div>
+                <button id="RefreshJobs" is="emby-button" type="button" class="raised emby-button">
+                    <span>Обновить задания</span>
+                </button>
+                <span id="JobsStatus" role="status" aria-live="polite"></span>
+
+                <h2>Кандидаты на перевод</h2>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="CandidateLibrary">Библиотека</label>
+                    <select id="CandidateLibrary" is="emby-select" class="emby-select">
+                        <option value="">Все разрешённые библиотеки</option>
+                    </select>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="CandidateSearch">Название</label>
+                    <input id="CandidateSearch" type="search" is="emby-input" />
+                </div>
+                <button id="ApplyCandidateFilters" is="emby-button" type="button" class="raised emby-button">
+                    <span>Найти</span>
+                </button>
+                <button id="RefreshCandidates" is="emby-button" type="button" class="raised emby-button">
+                    <span>Обновить</span>
+                </button>
+                <span id="CandidatePageStatus" role="status" aria-live="polite"></span>
+
+                <p id="CandidateStatus" role="status" aria-live="polite"></p>
+                <div id="Candidates" style="width: 100%; overflow-x: auto"></div>
+                <div id="CandidatesPager" style="display: none">
+                    <button id="CandidatesPrevious" is="emby-button" type="button" class="raised emby-button">
+                        <span>Назад</span>
+                    </button><span id="CandidatesPageLabel"></span>
+                    <button id="CandidatesNext" is="emby-button" type="button" class="raised emby-button">
+                        <span>Далее</span>
+                    </button>
+                </div>
+
+                <div id="BulkActionBar" style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap">
+                    <div id="BulkActions" aria-live="polite" style="display: flex; align-items: center; gap: 0.5em"></div>
+                    <button id="ClearSelection" is="emby-button" type="button" class="raised emby-button" style="display: none">
+                        <span>Снять выделение</span>
+                    </button>
+                </div>
+
+                <template id="JobsTableTemplate">
+                    <table class="tbl jobs vot-active-jobs-table" style="width: 100%; min-width: 36rem; border: 1px solid rgba(127, 127, 127, 0.6); border-collapse: collapse">
+                        <thead>
+                            <tr>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700"></th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Название</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Языки</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </template>
+                <template id="JobRowTemplate">
+                    <tr>
+                        <td style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left">
+                            <label><input data-field="selection" type="checkbox" /></label>
+                        </td>
+                        <td data-field="itemName" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="languages" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="state" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                    </tr>
+                </template>
+                <template id="CandidatesTableTemplate">
+                    <table class="tbl jobs vot-candidates-table" style="width: 100%; min-width: 42rem; border: 1px solid rgba(127, 127, 127, 0.6); border-collapse: collapse">
+                        <thead>
+                            <tr>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700"></th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Название</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Библиотека</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Языки</th>
+                                <th style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left; background-color: rgba(127, 127, 127, 0.24); font-weight: 700">Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </template>
+                <template id="CandidateRowTemplate">
+                    <tr>
+                        <td style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left">
+                            <label><input data-field="selection" type="checkbox" /></label>
+                        </td>
+                        <td data-field="title" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="library" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="languages" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                        <td data-field="state" style="padding: 0.75em 1em; border: 1px solid rgba(127, 127, 127, 0.45); text-align: left"></td>
+                    </tr>
+                </template>
+            </div>
+        </div>
+        <script type="text/javascript">
+            // @ts-nocheck
+            var VotManagement = {
+                pageSize: 50,
+                page: 1,
+                total: 0,
+                selected: Object.create(null),
+                selectedJobs: Object.create(null),
+                jobsTimer: null,
+                loading: false,
+                loadingJobs: false,
+                visible: false
+            };
+
+            function api(method, path) {
+                return ApiClient.ajax({
+                    type: method,
+                    url: ApiClient.getUrl('VOT/Translations/' + path),
+                    contentType: 'application/json'
+                }).then(function (response) {
+                    return response.status === 204 ? null : response.json();
+                });
+            }
+
+            function candidateQuery(page) {
+                return new URLSearchParams({
+                    type: 'All',
+                    libraryId: document.querySelector('#CandidateLibrary').value,
+                    search: document.querySelector('#CandidateSearch').value.trim(),
+                    page: String(page),
+                    pageSize: String(VotManagement.pageSize)
+                });
+            }
+
+            function candidatesApi(page, refresh) {
+                var query = candidateQuery(page);
+                return api(refresh ? 'POST' : 'GET', 'Candidates' + (refresh ? '/Refresh' : '') + '?' + query.toString());
+            }
+
+            function renderJobs(jobs) {
+                var box = document.querySelector('#Jobs');
+                var status = document.querySelector('#JobsStatus');
+                var visibleJobs = jobs.filter(function (job) {
+                    return job.State === 'Queued' || job.State === 'Processing' || job.State === 'Completed';
+                });
+                var visibleJobIds = Object.create(null);
+                visibleJobs.forEach(function (job) {
+                    visibleJobIds[job.Id] = true;
+                });
+                Object.keys(VotManagement.selectedJobs).forEach(function (jobId) {
+                    if (!visibleJobIds[jobId]) {
+                        delete VotManagement.selectedJobs[jobId];
+                    }
+                });
+
+                box.replaceChildren();
+                status.textContent = visibleJobs.length ? '' : 'Нет заданий в очереди, обработке или выполненных.';
+                if (!visibleJobs.length) {
+                    renderJobBulkActions();
+                    return;
+                }
+
+                var table = document.querySelector('#JobsTableTemplate').content.firstElementChild.cloneNode(true);
+                var body = table.querySelector('tbody');
+                visibleJobs.forEach(function (job) {
+                    var row = document.querySelector('#JobRowTemplate').content.firstElementChild.cloneNode(true);
+                    var checkbox = row.querySelector('[data-field="selection"]');
+                    checkbox.dataset.jobId = job.Id;
+                    checkbox.setAttribute('aria-label', 'Выбрать задание: ' + (job.ItemName || job.ItemId));
+                    checkbox.checked = Boolean(VotManagement.selectedJobs[job.Id]);
+                    checkbox.addEventListener('change', function () {
+                        if (checkbox.checked) {
+                            VotManagement.selectedJobs[job.Id] = job;
+                        } else {
+                            delete VotManagement.selectedJobs[job.Id];
+                        }
+                        renderJobBulkActions();
+                    });
+                    row.querySelector('[data-field="itemName"]').textContent = job.ItemName || job.ItemId;
+                    row.querySelector('[data-field="languages"]').textContent = job.SourceLanguage + ' → ' + job.TargetLanguage;
+                    row.querySelector('[data-field="state"]').textContent = job.State === 'Queued'
+                        ? 'В очереди'
+                        : job.State === 'Processing' ? 'Выполняется' : 'Выполнено';
+                    body.appendChild(row);
+                });
+
+                box.appendChild(table);
+                renderJobBulkActions();
+            }
+
+            function renderJobBulkActions() {
+                var box = document.querySelector('#JobBulkActions');
+                var selectedJobs = Object.keys(VotManagement.selectedJobs).map(function (jobId) {
+                    return VotManagement.selectedJobs[jobId];
+                });
+                var queuedJobs = selectedJobs.filter(function (job) { return job.State === 'Queued'; });
+                var processingJobs = selectedJobs.filter(function (job) { return job.State === 'Processing'; });
+                var cancellableJobs = queuedJobs.concat(processingJobs);
+                var completedJobs = selectedJobs.filter(function (job) { return job.State === 'Completed'; });
+
+                function appendActionButton(label, jobs, action, confirmMessage) {
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.textContent = label + ' (' + jobs.length + ')';
+                    button.addEventListener('click', function () {
+                        if (confirmMessage && !window.confirm(confirmMessage)) {
+                            return;
+                        }
+                        runJobBulkAction(jobs, action);
+                    });
+                    box.appendChild(button);
+                }
+
+                box.replaceChildren();
+                if (cancellableJobs.length) {
+                    appendActionButton('Отменить', cancellableJobs, 'cancel');
+                }
+                if (completedJobs.length) {
+                    appendActionButton('Удалить', completedJobs, 'delete', 'Удалить выбранные выполненные задания из истории?');
+                }
+                document.querySelector('#ClearJobSelection').style.display = selectedJobs.length ? '' : 'none';
+            }
+
+            function runJobBulkAction(jobs, action) {
+                Array.prototype.forEach.call(document.querySelectorAll('#JobBulkActions button'), function (button) {
+                    button.disabled = true;
+                });
+                var status = document.querySelector('#JobsStatus');
+                status.textContent = action === 'delete' ? 'Удаление выбранных заданий…' : 'Отмена выбранных заданий…';
+
+                Promise.all(jobs.map(function (job) {
+                    var path = 'Jobs/' + encodeURIComponent(job.Id) + (action === 'cancel' ? '/Cancel' : '');
+                    return api(action === 'cancel' ? 'POST' : 'DELETE', path)
+                        .then(function () {
+                            return { job: job, succeeded: true };
+                        }, function (error) {
+                            return { job: job, succeeded: false, error: error };
+                        });
+                })).then(function (results) {
+                    var failures = results.filter(function (result) { return !result.succeeded; });
+                    results.filter(function (result) { return result.succeeded; }).forEach(function (result) {
+                        delete VotManagement.selectedJobs[result.job.Id];
+                    });
+                    renderJobBulkActions();
+
+                    if (failures.length) {
+                        status.textContent = 'Выполнено: ' + (results.length - failures.length) + ', ошибок: ' + failures.length + '.';
+                    } else {
+                        status.textContent = '';
+                    }
+                    var candidateUpdates = results.filter(function (result) { return result.succeeded; })
+                        .map(function (result) { return updateCandidate(result.job.ItemId); });
+                    return Promise.all([loadJobs()].concat(candidateUpdates));
+                });
+            }
+
+            function loadJobs() {
+                if (VotManagement.loadingJobs) {
+                    return Promise.resolve();
+                }
+
+                VotManagement.loadingJobs = true;
+                document.querySelector('#JobsStatus').textContent = 'Обновление заданий…';
+                return api('GET', 'Jobs')
+                    .then(renderJobs)
+                    .catch(function (error) {
+                        var code = error && (error.status || (error.response && error.response.status));
+                        document.querySelector('#JobsStatus').textContent = code === 401 || code === 403
+                            ? 'Доступ к заданиям разрешён только администраторам.'
+                            : 'Не удалось загрузить список заданий.';
+                        document.querySelector('#Jobs').replaceChildren();
+                    })
+                    .finally(function () {
+                        VotManagement.loadingJobs = false;
+                    });
+            }
+
+            function hasSelection() {
+                return Object.keys(VotManagement.selected).length > 0;
+            }
+
+            function actionFor(candidate) {
+                if (candidate.State === 'Queued' || candidate.State === 'Processing') {
+                    return {
+                        key: 'cancel',
+                        label: 'Отменить',
+                        path: 'Jobs/' + encodeURIComponent(candidate.JobId) + '/Cancel',
+                        method: 'POST'
+                    };
+                }
+
+                if (candidate.State === 'Failed') {
+                    return {
+                        key: 'retry',
+                        label: 'Повторить',
+                        path: 'Jobs/' + encodeURIComponent(candidate.JobId) + '/Retry',
+                        method: 'POST'
+                    };
+                }
+
+                return {
+                    key: 'enqueue',
+                    label: 'Перевести',
+                    path: 'Items/' + encodeURIComponent(candidate.ItemId) + '/Jobs',
+                    method: 'POST'
+                };
+            }
+
+            function renderBulkActions() {
+                var box = document.querySelector('#BulkActions');
+                var groups = {};
+
+                Object.keys(VotManagement.selected).forEach(function (itemId) {
+                    var candidate = VotManagement.selected[itemId];
+                    var action = actionFor(candidate);
+                    groups[action.key] = groups[action.key] || { action: action, candidates: [] };
+                    groups[action.key].candidates.push(candidate);
+                });
+
+                function appendActionButton(action, candidates) {
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'raised emby-button';
+                    button.textContent = action.label + ' (' + candidates.length + ')';
+                    button.addEventListener('click', function () {
+                        if (action.key === 'delete' && !window.confirm('Удалить выбранные ошибочные задания?')) {
+                            return;
+                        }
+
+                        runBulkAction(action, candidates);
+                    });
+                    box.appendChild(button);
+                }
+
+                box.replaceChildren();
+                Object.keys(groups).forEach(function (key) {
+                    var group = groups[key];
+                    appendActionButton(group.action, group.candidates);
+
+                    if (key === 'retry') {
+                        appendActionButton({ key: 'delete', label: 'Удалить' }, group.candidates);
+                    }
+                });
+
+                document.querySelector('#ClearSelection').style.display = hasSelection() ? '' : 'none';
+            }
+
+            function runBulkAction(action, candidates) {
+                Array.prototype.forEach.call(document.querySelectorAll('#BulkActions button'), function (button) {
+                    button.disabled = true;
+                });
+                document.querySelector('#CandidatePageStatus').textContent = action.label + '…';
+
+                Promise.all(candidates.map(function (candidate) {
+                    var candidateAction = action.key === 'delete'
+                        ? { method: 'DELETE', path: 'Jobs/' + encodeURIComponent(candidate.JobId) }
+                        : actionFor(candidate);
+                    return api(candidateAction.method, candidateAction.path)
+                        .then(function () {
+                            return { candidate: candidate, succeeded: true };
+                        }, function (error) {
+                            return { candidate: candidate, succeeded: false, error: error };
+                        });
+                })).then(function (results) {
+                    var failures = results.filter(function (result) { return !result.succeeded; });
+                    var succeeded = results.filter(function (result) { return result.succeeded; });
+                    succeeded.forEach(function (result) {
+                        delete VotManagement.selected[result.candidate.ItemId];
+                        Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                            if (checkbox.dataset.itemId === result.candidate.ItemId) {
+                                checkbox.checked = false;
+                            }
+                        });
+                    });
+                    renderBulkActions();
+                    var candidateUpdates = succeeded.map(function (result) { return updateCandidate(result.candidate.ItemId); });
+
+                    if (failures.length) {
+                        var unauthorized = failures.some(function (result) {
+                            var error = result.error;
+                            var code = error && (error.status || (error.response && error.response.status));
+                            return code === 401 || code === 403;
+                        });
+                        document.querySelector('#CandidatePageStatus').textContent =
+                            'Выполнено: ' + (results.length - failures.length) + ', ошибок: ' + failures.length + '. '
+                            + (unauthorized
+                                ? 'Действие доступно только администраторам.'
+                                : 'Проверьте подключение Google Drive и актуальность выбранного каталога.');
+                        return Promise.all([loadJobs()].concat(candidateUpdates));
+                    }
+
+                    document.querySelector('#CandidatePageStatus').textContent = '';
+                    return Promise.all([loadJobs()].concat(candidateUpdates));
+                });
+            }
+
+            function updatePaging() {
+                var pages = Math.max(1, Math.ceil(VotManagement.total / VotManagement.pageSize));
+
+                document.querySelector('#CandidatesPager').style.display = pages > 1 ? '' : 'none';
+                document.querySelector('#CandidatesPageLabel').textContent = 'Страница ' + VotManagement.page + ' из ' + pages;
+                document.querySelector('#CandidatesPrevious').disabled = VotManagement.page <= 1;
+                document.querySelector('#CandidatesNext').disabled = VotManagement.page >= pages;
+            }
+
+            function createCandidateRow(candidate, position) {
+                var row = document.querySelector('#CandidateRowTemplate').content.firstElementChild.cloneNode(true);
+                var checkbox = row.querySelector('[data-field="selection"]');
+                row.dataset.itemId = candidate.ItemId;
+                row.dataset.position = String(position);
+                checkbox.dataset.itemId = candidate.ItemId;
+                checkbox.setAttribute('aria-label', 'Выбрать: ' + candidate.Name);
+                checkbox.checked = Boolean(VotManagement.selected[candidate.ItemId]);
+                checkbox.disabled = VotManagement.loading;
+                checkbox.addEventListener('change', function () {
+                    if (checkbox.checked) {
+                        VotManagement.selected[candidate.ItemId] = candidate;
+                    } else {
+                        delete VotManagement.selected[candidate.ItemId];
+                    }
+                    renderBulkActions();
+                });
+
+                var title = candidate.Name;
+                if (candidate.MediaType === 'Episode') {
+                    title = (candidate.SeriesName || 'Сериал')
+                        + (candidate.SeasonNumber == null ? '' : ' · сезон ' + candidate.SeasonNumber)
+                        + (candidate.EpisodeNumber == null ? '' : ', серия ' + candidate.EpisodeNumber)
+                        + ': ' + title;
+                }
+
+                row.querySelector('[data-field="title"]').textContent = title;
+                row.querySelector('[data-field="library"]').textContent = candidate.LibraryName;
+                row.querySelector('[data-field="languages"]').textContent = candidate.SourceLanguage + ' → ' + candidate.TargetLanguage;
+                var state = row.querySelector('[data-field="state"]');
+                state.textContent = ({
+                    Available: 'Доступно',
+                    Queued: 'В очереди',
+                    Processing: 'Выполняется',
+                    Failed: 'Ошибка',
+                    Cancelled: 'Отменено'
+                })[candidate.State] || candidate.State;
+                if (candidate.FailureReason) {
+                    state.title = candidate.FailureReason;
+                }
+                return row;
+            }
+
+            function render(result) {
+                var box = document.querySelector('#Candidates');
+                var status = document.querySelector('#CandidateStatus');
+
+                box.replaceChildren();
+                VotManagement.total = result.TotalCount;
+                status.textContent = result.IsPartial
+                    ? (result.Warnings || []).join(' ')
+                    : (result.TotalCount ? '' : 'Подходящих элементов не найдено.');
+
+                if (!result.Items.length) {
+                    updatePaging();
+                    renderBulkActions();
+                    return;
+                }
+
+                var table = document.querySelector('#CandidatesTableTemplate').content.firstElementChild.cloneNode(true);
+                var body = table.querySelector('tbody');
+                var firstPosition = (VotManagement.page - 1) * VotManagement.pageSize;
+                result.Items.forEach(function (candidate, index) {
+                    body.appendChild(createCandidateRow(candidate, firstPosition + index));
+                });
+
+                box.appendChild(table);
+                updatePaging();
+                renderBulkActions();
+            }
+
+            function updateCandidate(itemId) {
+                var query = candidateQuery(VotManagement.page);
+                query.delete('page');
+                query.delete('pageSize');
+                return api('GET', 'Candidates/Items/' + encodeURIComponent(itemId) + '?' + query.toString())
+                    .then(function (lookup) {
+                        var box = document.querySelector('#Candidates');
+                        var row = box.querySelector('tr[data-item-id="' + itemId + '"]');
+                        var oldPosition = row ? Number(row.dataset.position) : -1;
+                        var candidate = lookup.Candidate;
+
+                        if (row && !candidate) {
+                            row.remove();
+                            Array.prototype.forEach.call(box.querySelectorAll('tbody tr'), function (remaining) {
+                                var position = Number(remaining.dataset.position);
+                                if (position > oldPosition) {
+                                    remaining.dataset.position = String(position - 1);
+                                }
+                            });
+                        }
+
+                        if (candidate) {
+                            if (row) {
+                                var updatedRow = createCandidateRow(candidate, lookup.Position);
+                                row.replaceWith(updatedRow);
+                            } else {
+                                var firstPosition = (VotManagement.page - 1) * VotManagement.pageSize;
+                                if (lookup.Position >= firstPosition && lookup.Position < firstPosition + VotManagement.pageSize) {
+                                    var table = box.querySelector('table');
+                                    if (!table) {
+                                        table = document.querySelector('#CandidatesTableTemplate').content.firstElementChild.cloneNode(true);
+                                        box.appendChild(table);
+                                    }
+                                    var body = table.querySelector('tbody');
+                                    var newRow = createCandidateRow(candidate, lookup.Position);
+                                    var nextRow = Array.prototype.find.call(body.querySelectorAll('tr'), function (existing) {
+                                        return Number(existing.dataset.position) > lookup.Position;
+                                    });
+                                    if (nextRow) {
+                                        nextRow.before(newRow);
+                                    } else {
+                                        body.appendChild(newRow);
+                                    }
+                                    Array.prototype.forEach.call(body.querySelectorAll('tr'), function (existing) {
+                                        var position = Number(existing.dataset.position);
+                                        if (existing !== newRow && position >= lookup.Position) {
+                                            existing.dataset.position = String(position + 1);
+                                        }
+                                    });
+                                }
+                            }
+                        }
+
+                        VotManagement.total = lookup.TotalCount;
+                        var hasRows = Boolean(box.querySelector('tbody tr'));
+                        if (!hasRows) {
+                            box.replaceChildren();
+                        }
+                        document.querySelector('#CandidateStatus').textContent = hasRows ? '' : 'Подходящих элементов не найдено.';
+                        updatePaging();
+                    })
+                    .catch(function () {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Не удалось точечно обновить кандидата.';
+                    });
+            }
+
+            function loadCandidates(forceRefresh) {
+                if (hasSelection()) {
+                    document.querySelector('#CandidatePageStatus').textContent = 'Список не обновлён: сначала снимите выделение.';
+                    return Promise.resolve();
+                }
+
+                if (VotManagement.loading) {
+                    return Promise.resolve();
+                }
+
+                VotManagement.loading = true;
+                Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                    checkbox.disabled = true;
+                });
+                document.querySelector('#CandidatePageStatus').textContent = 'Обновление списка…';
+
+                return candidatesApi(VotManagement.page, Boolean(forceRefresh))
+                    .then(function (result) {
+                        var pages = Math.max(1, Math.ceil(result.TotalCount / VotManagement.pageSize));
+                        if (VotManagement.page > pages) {
+                            VotManagement.page = pages;
+                            return candidatesApi(VotManagement.page, false).then(function (adjustedResult) {
+                                render(adjustedResult);
+                                document.querySelector('#CandidatePageStatus').textContent = '';
+                            });
+                        }
+
+                        render(result);
+                        document.querySelector('#CandidatePageStatus').textContent = '';
+                    })
+                    .catch(function (error) {
+                        var code = error && (error.status || (error.response && error.response.status));
+                        document.querySelector('#CandidatePageStatus').textContent = code === 401 || code === 403
+                            ? 'Доступ к списку разрешён только администраторам.'
+                            : 'Не удалось загрузить список. Проверьте доступ к API и настройки каталога.';
+                        document.querySelector('#Candidates').replaceChildren();
+                    })
+                    .finally(function () {
+                        VotManagement.loading = false;
+                        Array.prototype.forEach.call(document.querySelectorAll('#Candidates input[type="checkbox"]'), function (checkbox) {
+                            checkbox.disabled = false;
+                        });
+                    });
+            }
+
+            function loadLibraries() {
+                return api('GET', 'Libraries')
+                    .then(function (libraries) {
+                        var select = document.querySelector('#CandidateLibrary');
+
+                        libraries.forEach(function (library) {
+                            if (!library.AllowedDirectories || !library.AllowedDirectories.length) {
+                                return;
+                            }
+
+                            var option = document.createElement('option');
+                            option.value = library.LibraryId;
+                            option.textContent = library.Name;
+                            select.appendChild(option);
+                        });
+                    })
+                    .catch(function (error) {
+                        var code = error && (error.status || (error.response && error.response.status));
+
+                        document.querySelector('#CandidatePageStatus').textContent =
+                            code === 401 || code === 403
+                                ? 'Доступ к странице разрешён только администраторам.'
+                                : 'Не удалось загрузить список библиотек; показаны только разрешённые элементы.';
+                    });
+            }
+
+            function applyFilters() {
+                if (hasSelection()) {
+                    document.querySelector('#CandidatePageStatus').textContent = 'Чтобы изменить фильтры, сначала снимите выделение.';
+                    return;
+                }
+
+                VotManagement.page = 1;
+                loadCandidates();
+            }
+
+            document.querySelector('#VotTranslationManagementPage')
+                .addEventListener('pageshow', function () {
+                    VotManagement.visible = true;
+                    loadLibraries().then(function () { loadCandidates(false); });
+                    loadJobs();
+
+                    if (!VotManagement.jobsTimer) {
+                        VotManagement.jobsTimer = setInterval(function () {
+                            if (VotManagement.visible) {
+                                loadJobs();
+                            }
+                        }, 10 * 1000);
+                    }
+                });
+
+            document.querySelector('#VotTranslationManagementPage')
+                .addEventListener('pagehide', function () {
+                    VotManagement.visible = false;
+
+                    if (VotManagement.jobsTimer) {
+                        clearInterval(VotManagement.jobsTimer);
+                        VotManagement.jobsTimer = null;
+                    }
+                });
+
+            document.querySelector('#ApplyCandidateFilters')
+                .addEventListener('click', applyFilters);
+            document.querySelector('#RefreshCandidates')
+                .addEventListener('click', function () { loadCandidates(true); });
+            document.querySelector('#RefreshJobs')
+                .addEventListener('click', loadJobs);
+            document.querySelector('#CandidateLibrary')
+                .addEventListener('change', applyFilters);
+            document.querySelector('#CandidateSearch')
+                .addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        applyFilters();
+                    }
+                });
+            document.querySelector('#ClearSelection')
+                .addEventListener('click', function () {
+                    VotManagement.selected = Object.create(null);
+                    renderBulkActions();
+                    loadCandidates();
+                });
+            document.querySelector('#ClearJobSelection')
+                .addEventListener('click', function () {
+                    VotManagement.selectedJobs = Object.create(null);
+                    renderJobBulkActions();
+                    loadJobs();
+                });
+
+            document.querySelector('#CandidatesPrevious')
+                .addEventListener('click', function () {
+                    if (hasSelection()) {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Чтобы перейти на другую страницу, сначала снимите выделение.';
+                        return;
+                    }
+                    VotManagement.page = Math.max(1, VotManagement.page - 1);
+                    loadCandidates();
+                });
+            document.querySelector('#CandidatesNext')
+                .addEventListener('click', function () {
+                    if (hasSelection()) {
+                        document.querySelector('#CandidatePageStatus').textContent = 'Чтобы перейти на другую страницу, сначала снимите выделение.';
+                        return;
+                    }
+                    VotManagement.page += 1;
+                    loadCandidates();
+                });
+        </script>
+    </div>
+</body>
+</html>
