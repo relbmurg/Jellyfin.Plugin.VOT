@@ -32,7 +32,7 @@
     <EmbeddedResource Include="Configuration\translationManagementPage.html" />
   </ItemGroup>
 
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SolutionDir)' != '' And !$(SolutionDir.Contains('*Undefined*'))">
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(OS)' == 'Windows_NT' And '$(SolutionDir)' != '' And !$(SolutionDir.Contains('*Undefined*'))">
     <Exec Command="xcopy &quot;$(TargetDir)&quot; &quot;$(SolutionDir)\.jellyfin\plugins\Jellyfin.Plugin.VOT\&quot; /S /I /Y" />
   </Target>
 
